@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "Zj121eFTS8U=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\XPC\\OneDrive\\Documents\\TEC\\2026\\Semestre 2\\Datos\\ConviTEC\\Rutas\\src\\ConviTEC.Rutas.Api\\ConviTEC.Rutas.Api.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\XPC\\.nuget\\packages\\microsoft.aspnetcore.openapi\\10.0.11\\microsoft.aspnetcore.openapi.10.0.11.nupkg.sha512",
+    "C:\\Users\\XPC\\.nuget\\packages\\microsoft.openapi\\2.7.5\\microsoft.openapi.2.7.5.nupkg.sha512"
+  ],
+  "logs": []
+}

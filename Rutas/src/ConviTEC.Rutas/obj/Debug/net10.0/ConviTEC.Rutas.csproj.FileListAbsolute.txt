@@ -1,0 +1,12 @@
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\bin\Debug\net10.0\ConviTEC.Rutas.deps.json
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\bin\Debug\net10.0\ConviTEC.Rutas.dll
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\bin\Debug\net10.0\ConviTEC.Rutas.pdb
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ConviTEC.Rutas.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ConviTEC.Rutas.AssemblyInfoInputs.cache
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ConviTEC.Rutas.AssemblyInfo.cs
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ConviTEC.Rutas.csproj.CoreCompileInputs.cache
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ConviTEC.Rutas.sourcelink.json
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ConviTEC.Rutas.dll
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\refint\ConviTEC.Rutas.dll
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ConviTEC.Rutas.pdb
+C:\Users\XPC\OneDrive\Documents\TEC\2026\Semestre 2\Datos\ConviTEC\Rutas\src\ConviTEC.Rutas\obj\Debug\net10.0\ref\ConviTEC.Rutas.dll
