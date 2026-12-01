@@ -103,6 +103,37 @@ public sealed class HttpTests
         finally { Directory.Delete(dir, true); }
     }
 
+    private sealed class RutasConSedeNoTexto : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+                Content = new StringContent("""[{"recorridoId":"raro","sedeId":5},{"recorridoId":"uno","sedeId":"SJ"}]""",
+                    Encoding.UTF8, "application/json")
+            });
+    }
+
+    [Fact]
+    public async Task IgnoraRegistrosAjenosCuyoSedeIdNoEsTexto()
+    {
+        string dir = Directory.CreateTempSubdirectory("convitec-http-").FullName;
+        try
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.Configuration["sede"] = "SJ"; builder.Configuration["datos"] = dir;
+            builder.Configuration["Modulos:Rutas"] = "http://localhost:5201";
+            builder.Logging.ClearProviders();
+            var memoria = new ServidorMemoria(); builder.Services.AddSingleton<IServer>(memoria);
+            builder.Services.AddSingleton<IHttpClientFactory>(new ClientePrueba(new RutasConSedeNoTexto()));
+            await using var app = ServidorWeb.Crear(builder);
+            await app.StartAsync();
+            var lista = await memoria.Solicitar("/api/v1/recorridos");
+            Assert.Equal(200, lista.Estado);
+            Assert.DoesNotContain("raro", lista.Cuerpo); Assert.Contains("uno", lista.Cuerpo);
+            await app.StopAsync();
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private sealed class ClientePrueba(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string nombre) => new(handler, disposeHandler: false);

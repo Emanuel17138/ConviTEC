@@ -33,7 +33,7 @@ La web expone al navegador un solo origen bajo `/api/v1`. Los adaptadores acepta
 | Nuevo pedido | Elegir destino, agregar líneas y enviar. Ante una respuesta perdida, reintentar desde la misma pestaña conserva el UUID incluso tras recargar. |
 | Historial de pedidos | Abrir un pedido para consultar sede, estado, motivo, precios y proveedoras. La consulta se repite durante la reserva, confirmación o cancelación. |
 | Entregas pendientes | Consultar los pedidos pendientes de despacho o en reparto y sus productos. |
-| Recorridos | Abrir una salida y consultar paradas, caminos y tiempos. «Calcular siguiente punto» hace una lectura. |
+| Recorridos | Abrir una salida y consultar paradas, caminos y tiempos. «Calcular siguiente punto» no confirma nada, pero Rutas fija y guarda esa parada como la que está en proceso. Repetir la consulta devuelve la misma parada. |
 | Ventas | Consultar ventas entregadas, ingresos, unidades vendidas, estrella por ingresos y rendimiento ascendente. Un pedido de cero minutos figura como «Sin traslado». |
 
 ### Entrega desde Pedidos
@@ -55,7 +55,47 @@ Dentro de un host común, inyecte `IPuertoVentas` e invoque `RegistrarVenta(Vent
 
 Pedidos debe persistir primero el estado ENTREGADO y la intención de venta. El acuse 200 devuelve `{"pedidoId":"…"}`. Ante una interrupción de escritura o comunicación, Pedidos reenvía el evento original. Una clave reutilizada con contenido distinto devuelve 409. Una sede, importe o línea inválida devuelve 400. Las consultas del navegador nunca invocan este puerto.
 
+## Estado de la integración (revisado el 2026-12-01)
+
+Se comparó este módulo con lo que existía en GitHub ese día: `main` y `development` solo contienen el commit inicial, `Pedidos` no tiene código, `Inventario` llega a RF03 y `Rutas` implementa grafo, recorridos y API de consulta.
+
+| Pieza | Situación en GitHub | Efecto en esta web |
+|---|---|---|
+| Inventario | `GET /api/v1/inventario`, `POST …/reposiciones` y `GET /api/v1/catalogo` coinciden con los campos que usa la web. | Existencias, reservadas, disponibles, reposición y catálogo funcionan. Con `--remotas`, el catálogo responde 503 `CATALOGO_INICIALIZANDO` hasta recibir la instantánea de cada sede (RabbitMQ) o hasta que exista un `catalogo-replicado.json` válido. |
+| Pedidos | No hay código ni endpoints (`POST/GET /api/v1/pedidos`). | Nuevo pedido, historial y pendientes devuelven 503 «Sin respuesta válida del módulo Pedidos». |
+| Rutas | Solo consulta: `GET destinos`, `recorridos`, `recorridos/{id}` y `…/siguiente`. Ningún endpoint inicia un recorrido ni confirma una entrega, y su puerto hacia Pedidos es `PuertoPedidosNoDisponible`, que siempre falla. | Se listan destinos. La lista de recorridos queda vacía y no hay forma de confirmar una entrega desde la web. |
+| Ventas | Ninguna rama llama a `RegistrarVenta` ni a `POST /interno/v1/entregas`. | El historial permanece vacío hasta que Pedidos emita la entrega. Se puede probar enviando el evento a mano. |
+| Identificadores de sede | Rutas usa `SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA` y `SEDE_LIM` (`rutas.json`). Inventario y esta web usan `SJ`, `LIB` y `ALA`. | La web compara `sedeId` con `--sede`, así que con `SJ` descarta todos los recorridos de Rutas y responde 404 al abrirlos. Todos los módulos deben usar el mismo código. |
+| Identificadores de pedido y recorrido | Rutas acepta texto libre (`PED-001`). Ventas exige UUID. | Pedidos debe generar UUID para ambos y pasarlos a Rutas. |
+
+Cambios que hay que coordinar:
+
+- **Rutas.** Unificar `sedeId` con el resto. Exponer algo equivalente a `POST /api/v1/recorridos` (`ServicioRecorridos.IniciarRecorrido`) y a una confirmación por pedido (`RegistrarEntrega`). Sustituir `PuertoPedidosNoDisponible` por un adaptador HTTP hacia Pedidos. Esos endpoints y la ruta son una propuesta de este módulo, porque en la rama no hay contrato escrito para ellos.
+- **Pedidos.** Implementar las rutas de la tabla y `IPuertoPedidos` (`TomarPendientes`, `RegistrarEntrega`). Al recibir `RegistrarEntrega` debe persistir ENTREGADO y la intención de venta, completar sede, líneas con precios históricos y total, y enviar `POST /interno/v1/entregas` con la clave del encabezado, tal como se describe arriba. `minutosTraslado` es `Entrega.MinutosTraslado` y `entregadoEn` es `Entrega.EntregadoEn`.
+- **Pedidos, forma de la respuesta.** La web lee `pedidoId`, `sedeId`, `estado`, `motivo{codigo,mensaje}`, `destinoId`, `creadoEn`, `totalCentimos`, `lineas[{productoId,nombre,cantidad,precioUnitarioCentimos}]` y `asignaciones[{sedeId,productoId,cantidad}]`. `POST /api/v1/pedidos` recibe `{solicitudId,destinoId,lineas[{productoId,cantidad}]}`. Un reintento con el mismo `solicitudId` debe devolver el pedido original sin crear otro. Si `sedeId` falta, la web oculta el registro.
+
+### Arranque de Inventario y Rutas
+
+El `--datos` de Inventario es el directorio de la propia sede. El de esta web es la raíz y agrega `<sede>/ventas`, por lo que ambos pueden compartir `datos/SJ`. Los archivos de `Inventario/datos/ejemplo` no sirven sin editar para una sola sede: `existencias-iniciales.json` pertenece a `LIB` y `catalogo-replicado.json` a `SJ`. Hay que copiarlos y cambiar su `sedeId` por el de la instancia. Rutas debe iniciarse con `--launch-profile http`. El perfil `https` redirige y la web no sigue redirecciones.
+
+### Si Windows bloquea el ensamblado
+
+El mensaje «Una directiva de Control de aplicaciones bloqueó este archivo (0x800711C7)» aparece cuando Smart App Control está activo. Bloquea los DLL sin firma que compila `dotnet`, incluidos los de las pruebas. El detalle está en el registro `Microsoft-Windows-CodeIntegrity/Operational`. La web no puede arrancar en ese equipo. Hay que ejecutarla en otro equipo o en un entorno Linux. Smart App Control se puede revisar en Seguridad de Windows → Control de aplicaciones y navegador. No se desactiva desde el código.
+
 ## Comprobación para la defensa
+
+### Sin Pedidos: emisor simulado
+
+Mientras Pedidos no llame a Ventas, `scripts/demo-entregas.ps1` hace su papel contra el endpoint real. Envía el caso del pan y el café, reenvía cada entrega y verifica los totales. Salir con código 0 significa que todo coincidió. Es una herramienta de prueba, no sustituye la demostración con el módulo real.
+
+```powershell
+$env:CONVITEC_CLAVE_ENTREGAS = 'clave-de-prueba'
+dotnet run --project WebVentas/src/ConviTEC.Web -- --sede SJ --datos C:\convitec-datos --urls http://127.0.0.1:5301
+# En otra terminal:
+./WebVentas/scripts/demo-entregas.ps1 -Clave 'clave-de-prueba'
+```
+
+Detenga la web, arránquela de nuevo con los mismos argumentos y ejecute el script otra vez. Los totales no deben cambiar. Después abra `http://127.0.0.1:5301` para ver el panel de ventas.
 
 1. Ejecutar las pruebas. El escenario de pan y café registra 4 panes a ₡500 en 20 minutos y un café a ₡3 000 en 60 minutos. Verificar ₡5 000 de ingresos, pan primero por unidades y café como estrella.
 2. En el ranking ascendente verificar café a ₡50/min y pan a ₡100/min. La prueba de precisión añade dos pedidos que muestran ₡333,33/min con rendimientos exactos distintos.

@@ -4,5 +4,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup><Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../ConviTEC.Ventas/ConviTEC.Ventas.csproj" /></ItemGroup>
 </Project>

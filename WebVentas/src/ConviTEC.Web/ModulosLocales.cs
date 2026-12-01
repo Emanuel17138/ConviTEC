@@ -36,7 +36,8 @@ public sealed class ModulosLocales(string sede, IConfiguration configuracion)
         : Error(404, "PEDIDO_DESCONOCIDO", "El pedido no existe en esta sede.");
 
     private bool EsLocal(JsonElement item) =>
-        item.ValueKind == JsonValueKind.Object && item.TryGetProperty("sedeId", out var id) && id.GetString() == sede;
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty("sedeId", out var id) &&
+        id.ValueKind == JsonValueKind.String && id.GetString() == sede;
 
     private async Task<IResult> Enviar(HttpContext contexto, HttpClient cliente, string modulo, string plantilla)
     {

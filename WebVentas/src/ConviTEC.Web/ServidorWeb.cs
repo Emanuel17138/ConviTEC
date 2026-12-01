@@ -1,4 +1,5 @@
 using ConviTEC.Ventas;
+using Microsoft.Extensions.FileProviders;
 
 namespace ConviTEC.Web;
 
@@ -15,6 +16,15 @@ public static class ServidorWeb
         builder.Services.AddSingleton(new ModulosLocales(sede, builder.Configuration));
         builder.Services.AddHttpClient("local", c => c.Timeout = TimeSpan.FromSeconds(35))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+
+        // `dotnet run --project` conserva el directorio de trabajo de quien lo invoca. Si allí no hay wwwroot,
+        // se sirve la copia que el proyecto deja junto al ensamblado.
+        string junto = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        if (!Directory.Exists(Path.Combine(builder.Environment.ContentRootPath, "wwwroot")) && Directory.Exists(junto))
+        {
+            builder.Environment.WebRootPath = junto;
+            builder.Environment.WebRootFileProvider = new PhysicalFileProvider(junto);
+        }
 
         var app = builder.Build();
         app.Services.GetRequiredService<RegistroVentas>();

@@ -57,13 +57,17 @@ export async function api(ruta, cuerpo) {
     const opciones = cuerpo === undefined ? { cache: "no-store" } : {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo)
     };
-    const r = await fetch("/api/v1/" + ruta, opciones);
-    const json = await r.json();
+    let r;
+    try { r = await fetch("/api/v1/" + ruta, opciones); }
+    catch { throw new Error("No hay comunicación con la sede. Compruebe que el servidor siga en ejecución."); }
+    let json = null;
+    try { json = await r.json(); } catch { /* cuerpo vacío o que no es JSON */ }
     if (!r.ok) {
-        const error = new Error(json.mensaje || ("Error HTTP " + r.status));
+        const error = new Error(json?.mensaje || ("Error HTTP " + r.status));
         error.definitivo = [400, 404, 409, 422].includes(r.status);
         throw error;
     }
+    if (json === null) throw new Error("La sede devolvió una respuesta que no es JSON.");
     return json;
 }
 export function campo(nombre, control) {

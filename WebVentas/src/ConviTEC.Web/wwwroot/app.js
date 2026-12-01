@@ -37,7 +37,11 @@ async function abrir(evento) {
         if (clave === "pedido" && evento?.type === "pedido-confirmado" && evento.detail.pedidoId === id)
             await mostrarPedido(cuerpo, id, evento.detail);
         else await cargar(cuerpo, sedeId, id ? decodeURIComponent(id) : "");
-    } catch (error) { aviso(cuerpo, error.message || "No se pudo consultar la sede.", true); }
+    } catch (error) {
+        const etiqueta = document.querySelector("#sede");
+        if (etiqueta.textContent.startsWith("Consultando")) etiqueta.textContent = "Sede no disponible";
+        aviso(cuerpo, error.message || "No se pudo consultar la sede.", true);
+    }
     finally { carga.remove(); }
 }
 window.addEventListener("hashchange", abrir);
