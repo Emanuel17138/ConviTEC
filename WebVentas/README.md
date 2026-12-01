@@ -12,7 +12,7 @@ dotnet test WebVentas/tests/ConviTEC.Ventas.Tests
 dotnet run --project WebVentas/src/ConviTEC.Web -- --sede SJ --datos ./datos --urls http://127.0.0.1:5301
 ```
 
-Abra [la web de San José](http://127.0.0.1:5301). En otra instancia use su código y un puerto propio. Con `dotnet run` el directorio de trabajo es la carpeta del proyecto, así que `./datos` queda en `WebVentas/src/ConviTEC.Web/datos`, que Git ignora. Para conservar los datos entre distintos lanzadores, pase una ruta absoluta en `--datos`. Cada registro queda bajo `<datos>/<sede>/ventas`. Un bloqueo de archivo impide arrancar dos escritores sobre el mismo directorio de ventas.
+Abra [la web de San José](http://127.0.0.1:5301). En otra instancia use su código y un puerto propio. Con `dotnet run` el directorio de trabajo es la carpeta del proyecto, así que `./datos` queda en `WebVentas/src/ConviTEC.Web/datos`, que Git ignora. Para conservar los datos entre distintos lanzadores, pase una ruta absoluta en `--datos`. Cada registro queda bajo `<datos>/<sede>/ventas`. Un bloqueo de archivo impide arrancar dos escritores sobre el mismo directorio de ventas. Si el arranque falla (sede inválida, directorio ocupado o archivo de ventas dañado), la web imprime el motivo y termina con código 1.
 
 ### Conectar las pantallas a los compañeros
 
@@ -24,7 +24,20 @@ $env:Modulos__Rutas = 'http://localhost:5155'
 $env:Modulos__Pedidos = 'http://localhost:5201'
 ```
 
-La web expone al navegador un solo origen bajo `/api/v1`. Los adaptadores aceptan direcciones de loopback, conservan los códigos de error de los servicios y muestran 503 si una dependencia está ausente. El puerto de Rutas debe usar el perfil HTTP o la URL HTTPS que atiende realmente. Cada instancia de Inventario y Pedidos debe estar configurada con la misma sede que su web. Para pedidos y recorridos, la web también comprueba el campo `sedeId` antes de devolver registros.
+La web expone al navegador un solo origen bajo `/api/v1`. Los adaptadores aceptan direcciones de loopback, conservan los códigos de error de los servicios y muestran 503 si una dependencia está ausente. El puerto de Rutas debe usar el perfil HTTP o la URL HTTPS que atiende realmente. Cada instancia de Inventario y Pedidos debe estar configurada con la misma sede que su web. Rutas no permite elegir su sede: `rutas.json` fija `SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA` y `SEDE_LIM`. La combinación verificada para San José es usar `SEDE_SJ` en la web y en Inventario:
+
+```powershell
+# Inventario (el directorio de datos debe tener "sedeId": "SEDE_SJ" en existencias-iniciales.json)
+dotnet run --project Inventario/src/ConviTEC.Inventario.Api -- --sede SEDE_SJ --datos <datos-inventario> --url http://localhost:5101
+# Rutas
+dotnet run --project Rutas/src/ConviTEC.Rutas.Api --launch-profile http
+# Esta web
+$env:Modulos__Inventario = 'http://localhost:5101'
+$env:Modulos__Rutas = 'http://localhost:5155'
+dotnet run --project WebVentas/src/ConviTEC.Web -- --sede SEDE_SJ --datos <datos-web> --urls http://127.0.0.1:5303
+```
+
+Con `--sede SJ` la web sigue funcionando, pero descarta los recorridos de Rutas (el filtro por `sedeId` los considera de otra sede) y responde 404 al abrirlos. Inventario no incluye `sedeId` en sus respuestas, así que la web no puede filtrarlo: la coincidencia de sede en Inventario depende de la configuración. Para pedidos y recorridos, la web también comprueba el campo `sedeId` antes de devolver registros.
 
 | Vista | Operación del dependiente |
 |---|---|
@@ -65,7 +78,7 @@ Se comparó este módulo con lo que existía en GitHub ese día: `main` y `devel
 | Pedidos | No hay código ni endpoints (`POST/GET /api/v1/pedidos`). | Nuevo pedido, historial y pendientes devuelven 503 «Sin respuesta válida del módulo Pedidos». |
 | Rutas | Solo consulta: `GET destinos`, `recorridos`, `recorridos/{id}` y `…/siguiente`. Ningún endpoint inicia un recorrido ni confirma una entrega, y su puerto hacia Pedidos es `PuertoPedidosNoDisponible`, que siempre falla. | Se listan destinos. La lista de recorridos queda vacía y no hay forma de confirmar una entrega desde la web. |
 | Ventas | Ninguna rama llama a `RegistrarVenta` ni a `POST /interno/v1/entregas`. | El historial permanece vacío hasta que Pedidos emita la entrega. Se puede probar enviando el evento a mano. |
-| Identificadores de sede | Rutas usa `SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA` y `SEDE_LIM` (`rutas.json`). Inventario y esta web usan `SJ`, `LIB` y `ALA`. | La web compara `sedeId` con `--sede`, así que con `SJ` descarta todos los recorridos de Rutas y responde 404 al abrirlos. Todos los módulos deben usar el mismo código. |
+| Identificadores de sede | Rutas usa `SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA` y `SEDE_LIM` (`rutas.json`). Inventario y esta web usan `SJ`, `LIB` y `ALA`. | La web compara `sedeId` con `--sede`, así que con `SJ` descarta todos los recorridos de Rutas y responde 404 al abrirlos. Verificado: arrancar la web y Inventario con `SEDE_SJ` funciona sin cambiar código ajeno. El cambio de fondo (un código único en todos los módulos) lo deben decidir los cuatro integrantes. |
 | Identificadores de pedido y recorrido | Rutas acepta texto libre (`PED-001`). Ventas exige UUID. | Pedidos debe generar UUID para ambos y pasarlos a Rutas. |
 
 Cambios que hay que coordinar:
@@ -86,7 +99,7 @@ El mensaje «Una directiva de Control de aplicaciones bloqueó este archivo (0x8
 
 ### Sin Pedidos: emisor simulado
 
-Mientras Pedidos no llame a Ventas, `scripts/demo-entregas.ps1` hace su papel contra el endpoint real. Envía el caso del pan y el café, reenvía cada entrega y verifica los totales. Salir con código 0 significa que todo coincidió. Es una herramienta de prueba, no sustituye la demostración con el módulo real.
+Mientras Pedidos no llame a Ventas, `scripts/demo-entregas.ps1` hace su papel contra el endpoint real. Envía el caso del pan y el café, reenvía cada entrega y verifica los totales. Salir con código 0 significa que todo coincidió. Acepta `-Url` y `-Sede` (por defecto `http://127.0.0.1:5301` y `SJ`) y funciona en Windows PowerShell 5.1 y en PowerShell 7. Es una herramienta de prueba, no sustituye la demostración con el módulo real.
 
 ```powershell
 $env:CONVITEC_CLAVE_ENTREGAS = 'clave-de-prueba'
