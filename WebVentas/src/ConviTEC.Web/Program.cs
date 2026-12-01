@@ -24,4 +24,5 @@ api.MapGet("/estadisticas/productos", (RegistroVentas r) => Estadisticas.Product
 api.MapGet("/estadisticas/producto-estrella", (RegistroVentas r) => new { producto = Estadisticas.Estrella(Estadisticas.Productos(r.Instantanea())) });
 api.MapGet("/estadisticas/peores-pedidos", (RegistroVentas r) => Estadisticas.PeoresPedidos(r.Instantanea()));
 ModulosLocales.Mapear(api);
+RecepcionEntregas.Mapear(app);
 app.Run();

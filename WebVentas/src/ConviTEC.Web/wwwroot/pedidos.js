@@ -52,7 +52,7 @@ export async function nuevoPedido(padre, sede) {
             sessionStorage.removeItem(clave);
             if (!padre.isConnected) return;
             history.replaceState(null, "", "#pedido/" + encodeURIComponent(p.pedidoId));
-            await mostrarPedido(padre, p.pedidoId, p);
+            window.dispatchEvent(new CustomEvent("pedido-confirmado", {detail: p}));
         } catch (error) {
             s.replaceChildren(elemento("h2", "Solicitud de pedido"));
             aviso(s, error.message, true);

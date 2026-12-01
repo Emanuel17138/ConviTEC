@@ -15,7 +15,7 @@ const pantallas = {
     recorridos: ["Recorridos", recorridos],
     recorrido: ["Detalle de recorrido", (p, sede, id) => recorrido(p, id)]
 };
-async function abrir() {
+async function abrir(evento) {
     const [ruta, id] = location.hash.slice(1).split("/");
     if (ruta === "contenido") return;
     const clave = Object.hasOwn(pantallas, ruta) ? ruta : "ventas";
@@ -34,9 +34,12 @@ async function abrir() {
         const { sedeId } = await api("sede");
         if (!cuerpo.isConnected) return;
         document.querySelector("#sede").textContent = "Sede " + sedeId;
-        await cargar(cuerpo, sedeId, id ? decodeURIComponent(id) : "");
+        if (clave === "pedido" && evento?.type === "pedido-confirmado" && evento.detail.pedidoId === id)
+            await mostrarPedido(cuerpo, id, evento.detail);
+        else await cargar(cuerpo, sedeId, id ? decodeURIComponent(id) : "");
     } catch (error) { aviso(cuerpo, error.message || "No se pudo consultar la sede.", true); }
     finally { carga.remove(); }
 }
 window.addEventListener("hashchange", abrir);
+window.addEventListener("pedido-confirmado", abrir);
 abrir();
