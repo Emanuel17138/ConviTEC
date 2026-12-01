@@ -17,8 +17,8 @@ public static class ServidorWeb
         builder.Services.AddHttpClient("local", c => c.Timeout = TimeSpan.FromSeconds(35))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
-        // `dotnet run --project` conserva el directorio de trabajo de quien lo invoca. Si allí no hay wwwroot,
-        // se sirve la copia que el proyecto deja junto al ensamblado.
+        // Si se ejecuta el ensamblado desde otro directorio de trabajo y allí no hay wwwroot, se sirve la copia
+        // que el proyecto deja junto al ensamblado. Con `dotnet run` no hace falta: usa la carpeta del proyecto.
         string junto = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         if (!Directory.Exists(Path.Combine(builder.Environment.ContentRootPath, "wwwroot")) && Directory.Exists(junto))
         {

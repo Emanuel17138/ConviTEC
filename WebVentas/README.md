@@ -12,7 +12,7 @@ dotnet test WebVentas/tests/ConviTEC.Ventas.Tests
 dotnet run --project WebVentas/src/ConviTEC.Web -- --sede SJ --datos ./datos --urls http://127.0.0.1:5301
 ```
 
-Abra [la web de San José](http://127.0.0.1:5301). En otra instancia use su código y un puerto propio. El proceso resuelve la raíz relativa desde su directorio de trabajo. Para conservar los datos entre distintos lanzadores, pase una ruta absoluta en `--datos`. Cada registro queda bajo `<datos>/<sede>/ventas`. Un bloqueo de archivo impide arrancar dos escritores sobre el mismo directorio de ventas.
+Abra [la web de San José](http://127.0.0.1:5301). En otra instancia use su código y un puerto propio. Con `dotnet run` el directorio de trabajo es la carpeta del proyecto, así que `./datos` queda en `WebVentas/src/ConviTEC.Web/datos`, que Git ignora. Para conservar los datos entre distintos lanzadores, pase una ruta absoluta en `--datos`. Cada registro queda bajo `<datos>/<sede>/ventas`. Un bloqueo de archivo impide arrancar dos escritores sobre el mismo directorio de ventas.
 
 ### Conectar las pantallas a los compañeros
 

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Sustituye temporalmente a Pedidos: envía a la sede el caso pan y café y comprueba las estadísticas.
 
@@ -45,8 +45,8 @@ function Comprobar([string]$nombre, $obtenido, $esperado) {
 
 try {
     Write-Host "Comprobando que la sede responde en $Url ..."
-    $sede = Invoke-RestMethod -Uri "$Url/api/v1/sede"
-    Comprobar 'sedeId de la web' $sede.sedeId $Sede
+    $respuestaSede = Invoke-RestMethod -Uri "$Url/api/v1/sede"
+    Comprobar 'sedeId de la web' $respuestaSede.sedeId $Sede
 
     Write-Host 'Enviando las dos entregas, cada una dos veces (reenvío tras un acuse perdido)...'
     foreach ($evento in @($pan, $cafe, $pan, $cafe)) {
@@ -55,14 +55,15 @@ try {
     }
 
     Write-Host 'Comprobando ventas y estadísticas...'
-    $ventas = @(Invoke-RestMethod -Uri "$Url/api/v1/ventas")
+    # Windows PowerShell 5.1 entrega un arreglo JSON como un solo objeto; ForEach-Object lo desenrolla.
+    $ventas = @(Invoke-RestMethod -Uri "$Url/api/v1/ventas" | ForEach-Object { $_ })
     $ingresos = Invoke-RestMethod -Uri "$Url/api/v1/estadisticas/ingresos"
-    $productos = @(Invoke-RestMethod -Uri "$Url/api/v1/estadisticas/productos")
+    $productos = @(Invoke-RestMethod -Uri "$Url/api/v1/estadisticas/productos" | ForEach-Object { $_ })
     $estrella = Invoke-RestMethod -Uri "$Url/api/v1/estadisticas/producto-estrella"
-    $peores = @(Invoke-RestMethod -Uri "$Url/api/v1/estadisticas/peores-pedidos")
+    $peores = @(Invoke-RestMethod -Uri "$Url/api/v1/estadisticas/peores-pedidos" | ForEach-Object { $_ })
 
     Comprobar 'ventas registradas (sin duplicados)' $ventas.Count 2
-    Comprobar 'ingresos en céntimos (₡5 000)' $ingresos.totalCentimos 500000
+    Comprobar 'ingresos en céntimos (5 000 colones)' $ingresos.totalCentimos 500000
     Comprobar 'primero por unidades' $productos[0].productoId 'PAN'
     Comprobar 'unidades de PAN' $productos[0].unidades 4
     Comprobar 'estrella por ingresos' $estrella.producto.productoId 'CAF'
