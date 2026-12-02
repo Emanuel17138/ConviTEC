@@ -1,0 +1,6 @@
+@ConviTEC.Rutas.Api_HostAddress = http://localhost:5155
+
+GET {{ConviTEC.Rutas.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

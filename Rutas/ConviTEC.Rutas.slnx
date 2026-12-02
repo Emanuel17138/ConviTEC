@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ConviTEC.Rutas.Api/ConviTEC.Rutas.Api.csproj" />
+    <Project Path="src/ConviTEC.Rutas/ConviTEC.Rutas.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ConviTEC.Rutas.Tests/ConviTEC.Rutas.Tests.csproj" />
+  </Folder>
+</Solution>

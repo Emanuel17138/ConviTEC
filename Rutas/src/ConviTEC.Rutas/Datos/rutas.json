@@ -1,0 +1,61 @@
+
+{
+  "nodos": [
+    { "nodoId": "LIB", "nombre": "Liberia" },
+    { "nodoId": "CAN", "nombre": "Cañas" },
+    { "nodoId": "PUN", "nombre": "Puntarenas" },
+    { "nodoId": "ORO", "nombre": "Orotina" },
+    { "nodoId": "ALA", "nombre": "Alajuela" },
+    { "nodoId": "SJ", "nombre": "San José" },
+    { "nodoId": "HER", "nombre": "Heredia" },
+    { "nodoId": "CAR", "nombre": "Cartago" },
+    { "nodoId": "PAR", "nombre": "Paraíso" },
+    { "nodoId": "TUR", "nombre": "Turrialba" },
+    { "nodoId": "GUA", "nombre": "Guápiles" },
+    { "nodoId": "SIQ", "nombre": "Siquirres" },
+    { "nodoId": "LIM", "nombre": "Limón" }
+  ],
+  "conexiones": [
+    { "conexionId": "R01", "nodoOrigenId": "LIB", "nodoDestinoId": "CAN", "minutos": 65 },
+    { "conexionId": "R02", "nodoOrigenId": "PUN", "nodoDestinoId": "ORO", "minutos": 45 },
+    { "conexionId": "R03", "nodoOrigenId": "PUN", "nodoDestinoId": "ALA", "minutos": 80 },
+    { "conexionId": "R04", "nodoOrigenId": "ORO", "nodoDestinoId": "ALA", "minutos": 55 },
+    { "conexionId": "R05", "nodoOrigenId": "ALA", "nodoDestinoId": "SJ", "minutos": 35 },
+    { "conexionId": "R06", "nodoOrigenId": "ALA", "nodoDestinoId": "HER", "minutos": 20 },
+    { "conexionId": "R07", "nodoOrigenId": "SJ", "nodoDestinoId": "HER", "minutos": 20 },
+    { "conexionId": "R08", "nodoOrigenId": "SJ", "nodoDestinoId": "CAR", "minutos": 45 },
+    { "conexionId": "R09", "nodoOrigenId": "CAR", "nodoDestinoId": "PAR", "minutos": 15 },
+    { "conexionId": "R10", "nodoOrigenId": "PAR", "nodoDestinoId": "TUR", "minutos": 45 },
+    { "conexionId": "R11", "nodoOrigenId": "SJ", "nodoDestinoId": "GUA", "minutos": 70 },
+    { "conexionId": "R12", "nodoOrigenId": "GUA", "nodoDestinoId": "SIQ", "minutos": 55 },
+    { "conexionId": "R13", "nodoOrigenId": "SIQ", "nodoDestinoId": "LIM", "minutos": 65 },
+    { "conexionId": "R14", "nodoOrigenId": "TUR", "nodoDestinoId": "LIM", "minutos": 75 },
+    { "conexionId": "R15", "nodoOrigenId": "GUA", "nodoDestinoId": "TUR", "minutos": 80 }
+  ],
+  "sedes": [
+  {
+    "sedeId": "SEDE_LIB",
+    "nombre": "Sede Liberia",
+    "ubicacion": "Liberia, Guanacaste",
+    "nodoId": "LIB"
+  },
+  {
+    "sedeId": "SEDE_ALA",
+    "nombre": "Sede Alajuela",
+    "ubicacion": "Alajuela, Alajuela",
+    "nodoId": "ALA"
+  },
+  {
+    "sedeId": "SEDE_SJ",
+    "nombre": "Sede San José",
+    "ubicacion": "San José, San José",
+    "nodoId": "SJ"
+  },
+  {
+    "sedeId": "SEDE_LIM",
+    "nombre": "Sede Limón",
+    "ubicacion": "Limón, Limón",
+    "nodoId": "LIM"
+  }
+]
+}
