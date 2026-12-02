@@ -1,5 +1,6 @@
 using System;
 using ConviTEC.Inventario.Api.Http;
+using ConviTEC.Inventario.Mensajeria;
 using ConviTEC.Inventario.Negocio;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics;
@@ -16,8 +17,11 @@ public static class ServidorSede
     /// <param name="mensajeria">Si se indica, la sede también consume su cola de inventario en RabbitMQ.</param>
     /// <param name="catalogo">Si se indica, la sede expone <c>GET /api/v1/catalogo</c> y registra el puerto
     /// <see cref="IConsultaCatalogo"/> para Pedidos.</param>
+    /// <param name="despachadorHttp">Si se indica junto con <paramref name="claveInterna"/>, la sede atiende los comandos
+    /// de stock también por <c>POST /interno/v1/comandos-stock</c> (transporte alternativo a RabbitMQ).</param>
     public static WebApplication Crear(
-        InventarioLocal inventario, string url, OpcionesMensajeria? mensajeria = null, CatalogoReplicado? catalogo = null)
+        InventarioLocal inventario, string url, OpcionesMensajeria? mensajeria = null, CatalogoReplicado? catalogo = null,
+        DespachadorInventario? despachadorHttp = null, string? claveInterna = null)
     {
         ArgumentNullException.ThrowIfNull(inventario, nameof(inventario));
         ArgumentException.ThrowIfNullOrWhiteSpace(url, nameof(url));
@@ -53,6 +57,10 @@ public static class ServidorSede
         if (consulta != null)
         {
             app.MapearCatalogo(consulta);
+        }
+        if (despachadorHttp != null && !string.IsNullOrWhiteSpace(claveInterna))
+        {
+            app.MapearComandosStock(despachadorHttp, claveInterna);
         }
         return app;
     }

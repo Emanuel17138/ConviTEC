@@ -45,5 +45,10 @@ OpcionesMensajeria mensajeria = new OpcionesMensajeria(
     publicador => new SincronizadorCatalogo(
         configuracion.SedeId, configuracion.SedesRemotas, arranque.Inventario, publicador, Console.WriteLine));
 
-ServidorSede.Crear(arranque.Inventario, configuracion.Url, mensajeria, catalogo).Run();
+// Con --rabbitmq ninguno (o CONVITEC_RABBITMQ=ninguno) la sede no usa el broker: solo atiende HTTP. Los comandos de
+// stock llegan entonces por POST /interno/v1/comandos-stock, si se define CONVITEC_CLAVE_INTERNA.
+bool sinBroker = string.Equals(configuracion.RabbitUri, "ninguno", StringComparison.OrdinalIgnoreCase);
+string? claveInterna = Environment.GetEnvironmentVariable("CONVITEC_CLAVE_INTERNA");
+ServidorSede.Crear(
+    arranque.Inventario, configuracion.Url, sinBroker ? null : mensajeria, catalogo, despachador, claveInterna).Run();
 return 0;
