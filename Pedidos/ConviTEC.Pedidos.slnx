@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ConviTEC.Pedidos.Api/ConviTEC.Pedidos.Api.csproj" />
+    <Project Path="src/ConviTEC.Pedidos/ConviTEC.Pedidos.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ConviTEC.Pedidos.Tests/ConviTEC.Pedidos.Tests.csproj" />
+  </Folder>
+</Solution>

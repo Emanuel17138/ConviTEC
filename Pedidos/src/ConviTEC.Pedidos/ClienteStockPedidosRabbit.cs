@@ -9,13 +9,6 @@ using RabbitMQ.Client.Events;
 
 namespace ConviTEC.Pedidos;
 
-public interface IClienteStockPedidos
-{
-    Task<ResultadoStock> ReservarAsync(string pedidoId, string proveedora, LineaReserva[] lineas, CancellationToken ct = default);
-    Task<ResultadoStock> ConfirmarAsync(string pedidoId, string proveedora, CancellationToken ct = default);
-    Task<ResultadoStock> LiberarAsync(string pedidoId, string proveedora, CancellationToken ct = default);
-}
-
 /// Publica comandos con el contrato de Inventario y consume stock.resultado en pedidos.<sede>.
 /// Los IDs de comando se reutilizan durante los reintentos de publicación.
 public sealed class ClienteStockPedidosRabbit : IClienteStockPedidos, IAsyncDisposable
@@ -64,7 +57,7 @@ public sealed class ClienteStockPedidosRabbit : IClienteStockPedidos, IAsyncDisp
         _canal = await _conexionConsumo.CreateChannelAsync(cancellationToken: ct);
         await _canal.BasicQosAsync(0, 1, false, ct);
         AsyncEventingBasicConsumer consumidor = new AsyncEventingBasicConsumer(_canal);
-        consumidor.ReceivedAsync += async (_, entrega) =>
+        consumidor.ReceivedAsync += async (emisor, entrega) =>
         {
             if (CodificadorSobre.TryDecodificar(entrega.Body.ToArray(), out Sobre? sobre, out _)
                 && sobre != null && ClienteInventario.TryLeerResultado(sobre, out ResultadoStock? resultado, out _)
