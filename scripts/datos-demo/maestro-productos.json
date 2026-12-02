@@ -1,0 +1,7 @@
+{
+  "productos": [
+    { "productoId": "ARR", "nombre": "Arroz", "descripcion": "Arroz blanco 2 kg", "categoria": "Despensa", "precioUnitarioCentimos": 90000 },
+    { "productoId": "CAF", "nombre": "Café", "descripcion": "Café molido 500 g", "categoria": "Bebidas", "precioUnitarioCentimos": 300000 },
+    { "productoId": "PAN", "nombre": "Pan", "descripcion": "Pan dulce", "categoria": "Panadería", "precioUnitarioCentimos": 50000 }
+  ]
+}

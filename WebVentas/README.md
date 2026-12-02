@@ -16,28 +16,17 @@ Abra [la web de San José](http://127.0.0.1:5301). En otra instancia use su cód
 
 ### Conectar las pantallas a los compañeros
 
-Configure en el proceso web los puertos reales de los tres servicios **de la misma sede**. Por ejemplo, si escuchan en 5101, 5155 y 5201 respectivamente, defina estas variables en PowerShell antes de ejecutar la web.
+Lo más sencillo es `./scripts/iniciar-sede.ps1 -Limpiar` desde la raíz: arranca Inventario, Rutas, Pedidos y esta web ya configurados (ver [la guía de integración](../docs/integracion.md)). Para conectarlos a mano, defina en el proceso web las direcciones de los tres servicios **de la misma sede**:
 
 ```powershell
-$env:Modulos__Inventario = 'http://localhost:5101'
-$env:Modulos__Rutas = 'http://localhost:5155'
-$env:Modulos__Pedidos = 'http://localhost:5201'
+$env:Modulos__Inventario = 'http://127.0.0.1:5101'
+$env:Modulos__Rutas = 'http://127.0.0.1:5155'
+$env:Modulos__Pedidos = 'http://127.0.0.1:5201'
+$env:CONVITEC_CLAVE_ENTREGAS = 'clave'   # la misma que usa Pedidos para enviar las entregas
+dotnet run --project WebVentas/src/ConviTEC.Web -- --sede SEDE_SJ --datos <datos-web> --urls http://127.0.0.1:5301
 ```
 
-La web expone al navegador un solo origen bajo `/api/v1`. Los adaptadores aceptan direcciones de loopback, conservan los códigos de error de los servicios y muestran 503 si una dependencia está ausente. El puerto de Rutas debe usar el perfil HTTP o la URL HTTPS que atiende realmente. Cada instancia de Inventario y Pedidos debe estar configurada con la misma sede que su web. Rutas no permite elegir su sede: `rutas.json` fija `SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA` y `SEDE_LIM`. La combinación verificada para San José es usar `SEDE_SJ` en la web y en Inventario:
-
-```powershell
-# Inventario (el directorio de datos debe tener "sedeId": "SEDE_SJ" en existencias-iniciales.json)
-dotnet run --project Inventario/src/ConviTEC.Inventario.Api -- --sede SEDE_SJ --datos <datos-inventario> --url http://localhost:5101
-# Rutas
-dotnet run --project Rutas/src/ConviTEC.Rutas.Api --launch-profile http
-# Esta web
-$env:Modulos__Inventario = 'http://localhost:5101'
-$env:Modulos__Rutas = 'http://localhost:5155'
-dotnet run --project WebVentas/src/ConviTEC.Web -- --sede SEDE_SJ --datos <datos-web> --urls http://127.0.0.1:5303
-```
-
-Con `--sede SJ` la web sigue funcionando, pero descarta los recorridos de Rutas (el filtro por `sedeId` los considera de otra sede) y responde 404 al abrirlos. Inventario no incluye `sedeId` en sus respuestas, así que la web no puede filtrarlo: la coincidencia de sede en Inventario depende de la configuración. Para pedidos y recorridos, la web también comprueba el campo `sedeId` antes de devolver registros.
+La web expone al navegador un solo origen bajo `/api/v1`. Los adaptadores aceptan direcciones de loopback, conservan los códigos de error de los servicios y muestran 503 si una dependencia está ausente. Para pedidos y recorridos, la web comprueba además el campo `sedeId` antes de devolver registros, y al iniciar un recorrido la sede la fija la instancia, no el navegador. Todas las piezas de una sede deben usar el mismo código. Rutas fija `SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA` y `SEDE_LIM` en `rutas.json`, así que la configuración integrada usa `SEDE_SJ`. Con `--sede SJ` la web sigue funcionando, pero descarta los recorridos de Rutas (los considera de otra sede) y responde 404 al abrirlos. Inventario no incluye `sedeId` en sus respuestas, así que la web no puede filtrarlo: la coincidencia de sede en Inventario depende de la configuración.
 
 | Vista | Operación del dependiente |
 |---|---|
@@ -46,7 +35,7 @@ Con `--sede SJ` la web sigue funcionando, pero descarta los recorridos de Rutas 
 | Nuevo pedido | Elegir destino, agregar líneas y enviar. Ante una respuesta perdida, reintentar desde la misma pestaña conserva el UUID incluso tras recargar. |
 | Historial de pedidos | Abrir un pedido para consultar sede, estado, motivo, precios y proveedoras. La consulta se repite durante la reserva, confirmación o cancelación. |
 | Entregas pendientes | Consultar los pedidos pendientes de despacho o en reparto y sus productos. |
-| Recorridos | Abrir una salida y consultar paradas, caminos y tiempos. «Calcular siguiente punto» no confirma nada, pero Rutas fija y guarda esa parada como la que está en proceso. Repetir la consulta devuelve la misma parada. |
+| Recorridos | «Iniciar recorrido» toma los pedidos pendientes de despacho hasta ahora (reintentar tras un fallo repite el mismo recorrido). Abrir una salida y consultar paradas, caminos y tiempos. «Calcular siguiente punto» no confirma nada, pero Rutas fija y guarda esa parada como la que está en proceso; repetir la consulta devuelve la misma. Un botón «Confirmar entrega» por pedido avisa a Rutas, que lo comunica a Pedidos, y la venta aparece en Ventas. |
 | Ventas | Consultar ventas entregadas, ingresos, unidades vendidas, estrella por ingresos y rendimiento ascendente. Un pedido de cero minutos figura como «Sin traslado». |
 
 ### Entrega desde Pedidos
@@ -68,38 +57,30 @@ Dentro de un host común, inyecte `IPuertoVentas` e invoque `RegistrarVenta(Vent
 
 Pedidos debe persistir primero el estado ENTREGADO y la intención de venta. El acuse 200 devuelve `{"pedidoId":"…"}`. Ante una interrupción de escritura o comunicación, Pedidos reenvía el evento original. Una clave reutilizada con contenido distinto devuelve 409. Una sede, importe o línea inválida devuelve 400. Las consultas del navegador nunca invocan este puerto.
 
-## Estado de la integración (revisado el 2026-12-01)
+## Estado de la integración
 
-Se comparó este módulo con lo que existía en GitHub ese día: `main` y `development` solo contienen el commit inicial, `Pedidos` no tiene código, `Inventario` llega a RF03 y `Rutas` implementa grafo, recorridos y API de consulta.
+Los cuatro módulos están integrados en la rama `integracion` y se ejecutan juntos con `./scripts/iniciar-sede.ps1`. El detalle de cada contrato y de lo que se cambió en cada módulo está en [docs/integracion.md](../docs/integracion.md). Para esta web:
 
-| Pieza | Situación en GitHub | Efecto en esta web |
-|---|---|---|
-| Inventario | `GET /api/v1/inventario`, `POST …/reposiciones` y `GET /api/v1/catalogo` coinciden con los campos que usa la web. | Existencias, reservadas, disponibles, reposición y catálogo funcionan. Con `--remotas`, el catálogo responde 503 `CATALOGO_INICIALIZANDO` hasta recibir la instantánea de cada sede (RabbitMQ) o hasta que exista un `catalogo-replicado.json` válido. |
-| Pedidos | No hay código ni endpoints (`POST/GET /api/v1/pedidos`). | Nuevo pedido, historial y pendientes devuelven 503 «Sin respuesta válida del módulo Pedidos». |
-| Rutas | Solo consulta: `GET destinos`, `recorridos`, `recorridos/{id}` y `…/siguiente`. Ningún endpoint inicia un recorrido ni confirma una entrega, y su puerto hacia Pedidos es `PuertoPedidosNoDisponible`, que siempre falla. | Se listan destinos. La lista de recorridos queda vacía y no hay forma de confirmar una entrega desde la web. |
-| Ventas | Ninguna rama llama a `RegistrarVenta` ni a `POST /interno/v1/entregas`. | El historial permanece vacío hasta que Pedidos emita la entrega. Se puede probar enviando el evento a mano. |
-| Identificadores de sede | Rutas usa `SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA` y `SEDE_LIM` (`rutas.json`). Inventario y esta web usan `SJ`, `LIB` y `ALA`. | La web compara `sedeId` con `--sede`, así que con `SJ` descarta todos los recorridos de Rutas y responde 404 al abrirlos. Verificado: arrancar la web y Inventario con `SEDE_SJ` funciona sin cambiar código ajeno. El cambio de fondo (un código único en todos los módulos) lo deben decidir los cuatro integrantes. |
-| Identificadores de pedido y recorrido | Rutas acepta texto libre (`PED-001`). Ventas exige UUID. | Pedidos debe generar UUID para ambos y pasarlos a Rutas. |
+| Pieza | Situación |
+|---|---|
+| Inventario | Existencias, reposición y catálogo funcionan. Los comandos de stock de Pedidos llegan por HTTP (`POST /interno/v1/comandos-stock`) o por RabbitMQ. Con `--remotas` y sin broker, el catálogo responde 503 `CATALOGO_INICIALIZANDO` hasta tener la primera instantánea de cada sede o un `catalogo-replicado.json` válido. |
+| Pedidos | `POST/GET /api/v1/pedidos`, `/pendientes` y `/{id}` con la forma que lee la web. Al confirmarse la entrega envía `POST /interno/v1/entregas` a esta web (con reintentos). |
+| Rutas | Destinos, recorridos, siguiente parada, iniciar recorrido y confirmar entrega. |
+| Ventas | La entrega la emite Pedidos. El script `scripts/demo-entregas.ps1` sigue sirviendo para probar este módulo sin los demás. |
 
-Cambios que hay que coordinar:
+### Datos de Inventario
 
-- **Rutas.** Unificar `sedeId` con el resto. Exponer algo equivalente a `POST /api/v1/recorridos` (`ServicioRecorridos.IniciarRecorrido`) y a una confirmación por pedido (`RegistrarEntrega`). Sustituir `PuertoPedidosNoDisponible` por un adaptador HTTP hacia Pedidos. Esos endpoints y la ruta son una propuesta de este módulo, porque en la rama no hay contrato escrito para ellos.
-- **Pedidos.** Implementar las rutas de la tabla y `IPuertoPedidos` (`TomarPendientes`, `RegistrarEntrega`). Al recibir `RegistrarEntrega` debe persistir ENTREGADO y la intención de venta, completar sede, líneas con precios históricos y total, y enviar `POST /interno/v1/entregas` con la clave del encabezado, tal como se describe arriba. `minutosTraslado` es `Entrega.MinutosTraslado` y `entregadoEn` es `Entrega.EntregadoEn`.
-- **Pedidos, forma de la respuesta.** La web lee `pedidoId`, `sedeId`, `estado`, `motivo{codigo,mensaje}`, `destinoId`, `creadoEn`, `totalCentimos`, `lineas[{productoId,nombre,cantidad,precioUnitarioCentimos}]` y `asignaciones[{sedeId,productoId,cantidad}]`. `POST /api/v1/pedidos` recibe `{solicitudId,destinoId,lineas[{productoId,cantidad}]}`. Un reintento con el mismo `solicitudId` debe devolver el pedido original sin crear otro. Si `sedeId` falta, la web oculta el registro.
-
-### Arranque de Inventario y Rutas
-
-El `--datos` de Inventario es el directorio de la propia sede. El de esta web es la raíz y agrega `<sede>/ventas`, por lo que ambos pueden compartir `datos/SJ`. Los archivos de `Inventario/datos/ejemplo` no sirven sin editar para una sola sede: `existencias-iniciales.json` pertenece a `LIB` y `catalogo-replicado.json` a `SJ`. Hay que copiarlos y cambiar su `sedeId` por el de la instancia. Rutas debe iniciarse con `--launch-profile http`. El perfil `https` redirige y la web no sigue redirecciones.
+El `--datos` de Inventario es el directorio de la propia sede. El de esta web es la raíz y agrega `<sede>/ventas`. Los archivos de `Inventario/datos/ejemplo` no sirven sin editar para una sola sede: `existencias-iniciales.json` pertenece a `LIB` y `catalogo-replicado.json` a `SJ`. El script de arranque siembra datos de demostración en `scripts/datos-demo` con el código de sede elegido.
 
 ### Si Windows bloquea el ensamblado
 
-El mensaje «Una directiva de Control de aplicaciones bloqueó este archivo (0x800711C7)» aparece cuando Smart App Control está activo. Bloquea los DLL sin firma que compila `dotnet`, incluidos los de las pruebas. El detalle está en el registro `Microsoft-Windows-CodeIntegrity/Operational`. La web no puede arrancar en ese equipo. Hay que ejecutarla en otro equipo o en un entorno Linux. Smart App Control se puede revisar en Seguridad de Windows → Control de aplicaciones y navegador. No se desactiva desde el código.
+El mensaje «Una directiva de Control de aplicaciones bloqueó este archivo (0x800711C7)» aparece cuando Smart App Control está activo: bloquea, de forma intermitente, archivos recién compilados y sin firma (el `.exe` auxiliar que usa `dotnet run` y los DLL de pruebas). El detalle está en el registro `Microsoft-Windows-CodeIntegrity/Operational`. `scripts/iniciar-sede.ps1` evita el `.exe` y lanza cada servicio con `dotnet <archivo>.dll`, que no se bloquea. Si un DLL de pruebas se bloquea, vuelva a compilar y repita o ejecute las pruebas en otro equipo o en Linux. Smart App Control se puede revisar en Seguridad de Windows → Control de aplicaciones y navegador. No se desactiva desde el código.
 
 ## Comprobación para la defensa
 
-### Sin Pedidos: emisor simulado
+### Este módulo solo: emisor simulado
 
-Mientras Pedidos no llame a Ventas, `scripts/demo-entregas.ps1` hace su papel contra el endpoint real. Envía el caso del pan y el café, reenvía cada entrega y verifica los totales. Salir con código 0 significa que todo coincidió. Acepta `-Url` y `-Sede` (por defecto `http://127.0.0.1:5301` y `SJ`) y funciona en Windows PowerShell 5.1 y en PowerShell 7. Es una herramienta de prueba, no sustituye la demostración con el módulo real.
+Para probar Ventas sin los demás módulos, `scripts/demo-entregas.ps1` hace el papel de Pedidos contra el endpoint real. Envía el caso del pan y el café, reenvía cada entrega y verifica los totales. Salir con código 0 significa que todo coincidió. Acepta `-Url` y `-Sede` (por defecto `http://127.0.0.1:5301` y `SJ`) y funciona en Windows PowerShell 5.1 y en PowerShell 7. Es una herramienta de prueba, no sustituye la demostración con el módulo real.
 
 ```powershell
 $env:CONVITEC_CLAVE_ENTREGAS = 'clave-de-prueba'
@@ -113,6 +94,6 @@ Detenga la web, arránquela de nuevo con los mismos argumentos y ejecute el scri
 1. Ejecutar las pruebas. El escenario de pan y café registra 4 panes a ₡500 en 20 minutos y un café a ₡3 000 en 60 minutos. Verificar ₡5 000 de ingresos, pan primero por unidades y café como estrella.
 2. En el ranking ascendente verificar café a ₡50/min y pan a ₡100/min. La prueba de precisión añade dos pedidos que muestran ₡333,33/min con rendimientos exactos distintos.
 3. Repetir la entrega tras reiniciar. El importe, las unidades y la cantidad de ventas conservan sus valores.
-4. Con los servicios de los tres compañeros en marcha, crear un pedido y seguirlo hasta la entrega. Abrir una segunda sede para comprobar el aislamiento del historial. Esta última demostración requiere el emisor real de Pedidos, los cortes de Rutas y RabbitMQ para el inventario distribuido.
+4. Con los cuatro servicios en marcha (`./scripts/iniciar-sede.ps1 -Limpiar`), `./scripts/prueba-integral.ps1` crea los dos pedidos, los despacha en dos recorridos reales (pan a Heredia = 20 min, café a Paraíso = 60 min), confirma las entregas y comprueba stock, estados y estadísticas. La misma secuencia se puede hacer a mano en las pantallas. Para el aislamiento entre sedes, abrir otra instancia de esta web con otro `--sede` y otro `--datos`: no ve las ventas de la primera.
 
 Las pruebas de dominio usan archivos temporales reales. Las de HTTP ejecutan el pipeline de ASP.NET Core y sustituyen el transporte de red para controlar los casos de error y la respuesta de otra sede. [Diseño y UML del módulo](diseno.md)

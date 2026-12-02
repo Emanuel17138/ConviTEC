@@ -1,29 +1,18 @@
 # Integración del módulo Pedidos
 
-## Lo que ya existe en el ZIP
+## Contexto original (rama `feature/pedidos`)
 
 - Inventario define `ClienteInventario`, `LineaReserva`, `ResultadoStock`, `Sobre`, `CodificadorSobre`, `TopologiaConvitec` y el adaptador `PublicadorRabbit`.
 - El contrato de stock usa `stock.reservar`, `stock.confirmar`, `stock.liberar` y `stock.resultado`.
 - Rutas expone actualmente `GET /api/v1/destinos`, `GET /api/v1/recorridos` y consultas de recorridos existentes. No se encontró un endpoint que reciba sede origen + destino y responda si hay camino.
 
-## Endpoint que falta en Rutas
+## Endpoint de validación en Rutas
 
-El cliente de Pedidos espera que Rutas agregue:
-
-`GET /api/v1/rutas/validar?origen=SJ&destino=Heredia`
-
-Respuesta JSON:
-
-`{ "alcanzable": true }`
-
-Debe ejecutar la búsqueda de camino en el grafo existente (no basta con comprobar que el destino aparece en `/api/v1/destinos`). Si no hay camino, devolver `{ "alcanzable": false }`.
+Ya existe: `GET /api/v1/rutas/validar?origen=SEDE_SJ&destino=HER` responde `{ "alcanzable": true }` y ejecuta la búsqueda de camino del grafo (no basta con que el destino aparezca en `/api/v1/destinos`). El origen puede ser una sede o un nodo. Un fallo de comunicación con Rutas no se interpreta como «sin ruta»: Pedidos responde 503 sin crear el pedido.
 
 ## Configuración
 
-- `HttpClient.BaseAddress` debe apuntar a la API de Rutas, por ejemplo `http://localhost:5003/`.
-- La sede propia debe ser un ID del contrato de Inventario, por ejemplo `SJ`.
-- Al iniciar, crear `ClienteStockPedidosRabbit` con la URI de RabbitMQ y las cuatro sedes, y llamar `ServicioPedidos.InicializarAsync()`.
-- `LineaPedido.ProveedoraSedeId` debe venir de la consulta del catálogo global; este módulo no inventa qué sede tiene stock.
+Ver el [README de Pedidos](../README.md) y la [guía de integración](../../docs/integracion.md). La sede propia debe ser el código común de las sedes (en la demostración, `SEDE_SJ`), y la sede proveedora de cada línea sale del catálogo global de Inventario: este módulo no inventa qué sede tiene stock.
 
 ## Límite transaccional importante
 

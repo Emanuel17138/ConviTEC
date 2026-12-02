@@ -21,3 +21,4 @@ appsettings.Local.json
 # Estado de ejecución de los módulos
 Rutas/src/ConviTEC.Rutas.Api/Datos/recorridos.json
 Pedidos/datos/
+datos-integracion/

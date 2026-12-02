@@ -1,0 +1,8 @@
+{
+  "sedeId": "__SEDE__",
+  "existencias": [
+    { "productoId": "ARR", "existencia": 12 },
+    { "productoId": "CAF", "existencia": 10 },
+    { "productoId": "PAN", "existencia": 20 }
+  ]
+}
