@@ -13,7 +13,7 @@ const pantallas = {
     pendientes: ["Entregas pendientes", p => listarPedidos(p, true)],
     pedido: ["Detalle de pedido", (p, sede, id) => mostrarPedido(p, id)],
     recorridos: ["Recorridos", recorridos],
-    recorrido: ["Detalle de recorrido", (p, sede, id) => recorrido(p, id)]
+    recorrido: ["Detalle de recorrido", (p, sede, id) => recorrido(p, sede, id)]
 };
 async function abrir(evento) {
     const [ruta, id] = location.hash.slice(1).split("/");

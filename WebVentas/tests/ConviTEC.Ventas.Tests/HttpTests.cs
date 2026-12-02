@@ -134,6 +134,69 @@ public sealed class HttpTests
         finally { Directory.Delete(dir, true); }
     }
 
+    private sealed class RutasEscritura : HttpMessageHandler
+    {
+        public string? CuerpoInicio { get; private set; }
+        public int Entregas { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            string cuerpo;
+            switch (path)
+            {
+                case "/api/v1/recorridos" when req.Method == HttpMethod.Post:
+                    CuerpoInicio = await req.Content!.ReadAsStringAsync(token);
+                    cuerpo = """{"recorridoId":"nuevo","sedeId":"SJ","estado":"EN_CURSO"}"""; break;
+                case "/api/v1/recorridos/uno": cuerpo = """{"sedeId":"SJ"}"""; break;
+                case "/api/v1/recorridos/otro": cuerpo = """{"sedeId":"LIB"}"""; break;
+                case "/api/v1/recorridos/uno/entregas":
+                    Entregas++; cuerpo = """{"pedidoId":"p","estado":"ENTREGADO"}"""; break;
+                default: throw new Exception("Petición inesperada " + path);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(cuerpo, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    [Fact]
+    public async Task IniciarRecorridoUsaLaSedeDeLaInstanciaYConfirmarEntregaVerificaLaSedeDelRecorrido()
+    {
+        string dir = Directory.CreateTempSubdirectory("convitec-http-").FullName;
+        try
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.Configuration["sede"] = "SJ"; builder.Configuration["datos"] = dir;
+            builder.Configuration["Modulos:Rutas"] = "http://localhost:5201";
+            builder.Logging.ClearProviders();
+            var memoria = new ServidorMemoria(); builder.Services.AddSingleton<IServer>(memoria);
+            var rutas = new RutasEscritura();
+            builder.Services.AddSingleton<IHttpClientFactory>(new ClientePrueba(rutas));
+            await using var app = ServidorWeb.Crear(builder);
+            await app.StartAsync();
+
+            // El navegador intenta imponer otra sede y campos de más: solo pasan recorridoId y corteEn.
+            var inicio = await memoria.Solicitar("/api/v1/recorridos",
+                """{"sedeId":"LIB","recorridoId":"abc","corteEn":"2026-11-25T10:00:00-06:00","extra":1}""");
+            Assert.Equal(200, inicio.Estado); Assert.Contains("nuevo", inicio.Cuerpo);
+            using (var enviado = JsonDocument.Parse(rutas.CuerpoInicio!))
+            {
+                Assert.Equal("SJ", enviado.RootElement.GetProperty("sedeId").GetString());
+                Assert.Equal("abc", enviado.RootElement.GetProperty("recorridoId").GetString());
+                Assert.False(enviado.RootElement.TryGetProperty("extra", out _));
+            }
+            Assert.Equal(400, (await memoria.Solicitar("/api/v1/recorridos", "[]")).Estado);
+            Assert.Equal(400, (await memoria.Solicitar("/api/v1/recorridos", """{"recorridoId":5}""")).Estado);
+
+            // Confirmar una entrega: un recorrido de otra sede nunca llega a Rutas; uno propio devuelve el acuse sin filtrarlo.
+            Assert.Equal(404, (await memoria.Solicitar("/api/v1/recorridos/otro/entregas", """{"pedidoId":"p"}""")).Estado);
+            Assert.Equal(0, rutas.Entregas);
+            var entrega = await memoria.Solicitar("/api/v1/recorridos/uno/entregas", """{"pedidoId":"p"}""");
+            Assert.Equal(200, entrega.Estado); Assert.Contains("ENTREGADO", entrega.Cuerpo);
+            Assert.Equal(1, rutas.Entregas);
+            await app.StopAsync();
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private sealed class ClientePrueba(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string nombre) => new(handler, disposeHandler: false);
