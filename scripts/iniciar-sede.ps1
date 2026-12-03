@@ -11,6 +11,17 @@
   Los cuatro usan el mismo codigo de sede (por omision SEDE_SJ, el que fija rutas.json en Rutas).
   Los procesos quedan ocultos; sus registros estan en <Datos>\logs. Para detenerlos: -Detener.
 
+.PARAMETER Desplazamiento
+  Suma este numero a los cuatro puertos (5101, 5155, 5201 y 5301) para poder tener varias sedes en el mismo equipo
+  (por ejemplo 0 y 10). Con un valor distinto de 0 los datos van a datos-sedes\<Sede> en lugar de datos-integracion.
+
+.PARAMETER Rabbit
+  URI del broker (amqp://usuario:clave@host:5672/). Por omision 'ninguno': la sede trabaja sola y el stock viaja por
+  HTTP. Con una URI, Inventario y Pedidos hablan con las demas sedes por RabbitMQ (necesario si estan en otro equipo).
+
+.PARAMETER Sedes
+  Codigos de todas las sedes del sistema, separados por comas. Las que no son -Sede se tratan como remotas.
+
 .PARAMETER Limpiar
   Borra los datos de demostracion (pedidos, ventas, inventario y recorridos) antes de arrancar.
 
@@ -22,11 +33,18 @@
   ./scripts/iniciar-sede.ps1 -Limpiar
   # Abra http://127.0.0.1:5301
   ./scripts/iniciar-sede.ps1 -Detener
+
+.EXAMPLE
+  # Dos sedes en este equipo y las otras dos en otro (ver scripts/sedes-equipo.ps1, que lo hace por usted)
+  ./scripts/iniciar-sede.ps1 -Sede SEDE_LIB -Desplazamiento 10 -Rabbit amqp://convitec:clave@192.168.1.10:5672/
 #>
 param(
     [string]$Sede = 'SEDE_SJ',
-    [string]$Datos = (Join-Path $PSScriptRoot '..\datos-integracion'),
+    [string]$Datos = '',
     [string]$Clave = 'clave-local-convitec',
+    [int]$Desplazamiento = 0,
+    [string]$Rabbit = 'ninguno',
+    [string]$Sedes = 'SEDE_SJ,SEDE_LIB,SEDE_ALA,SEDE_LIM',
     [switch]$Limpiar,
     [switch]$SinCompilar,
     [switch]$TiempoReal,
@@ -34,10 +52,26 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $raiz = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$conRabbit = -not [string]::Equals($Rabbit, 'ninguno', [System.StringComparison]::OrdinalIgnoreCase)
+if (-not $Datos) {
+    # Una sede sola y sin broker conserva el directorio de siempre; con varias sedes cada una tiene el suyo.
+    $propio = Join-Path $PSScriptRoot ('..\datos-sedes\' + $Sede)
+    $Datos = if ($Detener) {
+        # Para detener no se repiten -Rabbit ni -Desplazamiento: se usa el directorio que tenga servicios registrados.
+        if (Test-Path (Join-Path $propio 'procesos.json')) { $propio } else { Join-Path $PSScriptRoot '..\datos-integracion' }
+    } elseif ($Desplazamiento -eq 0 -and -not $conRabbit) { Join-Path $PSScriptRoot '..\datos-integracion' } else { $propio }
+}
 $Datos = [System.IO.Path]::GetFullPath($Datos)
 $logs = Join-Path $Datos 'logs'
 $archivoProcesos = Join-Path $Datos 'procesos.json'
-$recorridos = Join-Path $raiz 'Rutas\src\ConviTEC.Rutas.Api\Datos\recorridos.json'
+# Rutas guarda sus recorridos en el directorio de datos de la sede (Rutas__Recorridos), asi dos sedes no comparten archivo.
+$recorridos = Join-Path $Datos 'rutas\recorridos.json'
+$listaSedes = @($Sedes.Split(',', [System.StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { $_.Trim() })
+if ($listaSedes -notcontains $Sede) { $listaSedes = @($Sede) + $listaSedes }
+$remotas = @($listaSedes | Where-Object { $_ -ne $Sede })
+$pInv = 5101 + $Desplazamiento; $pRut = 5155 + $Desplazamiento; $pPed = 5201 + $Desplazamiento; $pWeb = 5301 + $Desplazamiento
+$urlInv = 'http://127.0.0.1:' + $pInv; $urlRut = 'http://127.0.0.1:' + $pRut
+$urlPed = 'http://127.0.0.1:' + $pPed; $urlWeb = 'http://127.0.0.1:' + $pWeb
 
 function Detener-Servicios {
     if (-not (Test-Path $archivoProcesos)) { Write-Host 'No hay servicios registrados en este directorio de datos.'; return }
@@ -85,11 +119,12 @@ $anteriores = @{}
 $entorno = @{
     'CONVITEC_CLAVE_INTERNA'   = $Clave
     'CONVITEC_CLAVE_ENTREGAS'  = $Clave
-    'Pedidos__Url'             = 'http://127.0.0.1:5201'
+    'Pedidos__Url'             = $urlPed
     'Rutas__ModoDemostracion'  = $(if ($TiempoReal) { 'false' } else { 'true' })
-    'Modulos__Inventario'      = 'http://127.0.0.1:5101'
-    'Modulos__Rutas'           = 'http://127.0.0.1:5155'
-    'Modulos__Pedidos'         = 'http://127.0.0.1:5201'
+    'Rutas__Recorridos'        = $recorridos
+    'Modulos__Inventario'      = $urlInv
+    'Modulos__Rutas'           = $urlRut
+    'Modulos__Pedidos'         = $urlPed
     'ASPNETCORE_URLS'          = $null
 }
 foreach ($k in $entorno.Keys) {
@@ -104,15 +139,21 @@ function Servicio([string]$nombre, [string]$proyecto, [string]$dll, [int]$puerto
     @{ nombre = $nombre; puerto = $puerto; salud = $salud; urls = $urls; carpeta = $carpeta
        args = @((Q (Join-Path $carpeta ('bin\Debug\net10.0\' + $dll + '.dll')))) + $argumentos }
 }
+# Con broker, Inventario conoce a las demas sedes (--remotas) y Pedidos manda el stock por RabbitMQ (--rabbitmq/--sedes).
+# Sin broker todo es local: el stock viaja por HTTP y no hay sedes remotas.
+$argsInventario = @('--sede', $Sede, '--datos', (Q $inventario), '--url', $urlInv, '--rabbitmq', $Rabbit)
+$argsPedidos = @('--sede', $Sede, '--datos', (Q $Datos), '--urls', $urlPed,
+    '--inventarios', ($Sede + '=' + $urlInv), '--rutas', $urlRut, '--ventas', $urlWeb)
+if ($conRabbit) {
+    if ($remotas.Count -gt 0) { $argsInventario += @('--remotas', ($remotas -join ',')) }
+    $argsPedidos += @('--rabbitmq', $Rabbit, '--sedes', ($listaSedes -join ','))
+}
 $servicios = @(
-    (Servicio 'inventario' 'Inventario\src\ConviTEC.Inventario.Api' 'ConviTEC.Inventario.Api' 5101 '/api/v1/inventario' @(
-        '--sede', $Sede, '--datos', (Q $inventario), '--url', 'http://127.0.0.1:5101', '--rabbitmq', 'ninguno')),
-    (Servicio 'rutas' 'Rutas\src\ConviTEC.Rutas.Api' 'ConviTEC.Rutas.Api' 5155 '/api/v1/destinos' @() 'http://127.0.0.1:5155'),
-    (Servicio 'pedidos' 'Pedidos\src\ConviTEC.Pedidos.Api' 'ConviTEC.Pedidos.Api' 5201 '/api/v1/pedidos' @(
-        '--sede', $Sede, '--datos', (Q $Datos), '--urls', 'http://127.0.0.1:5201',
-        '--inventarios', ($Sede + '=http://127.0.0.1:5101'), '--rutas', 'http://127.0.0.1:5155', '--ventas', 'http://127.0.0.1:5301')),
-    (Servicio 'web' 'WebVentas\src\ConviTEC.Web' 'ConviTEC.Web' 5301 '/api/v1/sede' @(
-        '--sede', $Sede, '--datos', (Q $Datos), '--urls', 'http://127.0.0.1:5301'))
+    (Servicio 'inventario' 'Inventario\src\ConviTEC.Inventario.Api' 'ConviTEC.Inventario.Api' $pInv '/api/v1/inventario' $argsInventario),
+    (Servicio 'rutas' 'Rutas\src\ConviTEC.Rutas.Api' 'ConviTEC.Rutas.Api' $pRut '/api/v1/destinos' @() $urlRut),
+    (Servicio 'pedidos' 'Pedidos\src\ConviTEC.Pedidos.Api' 'ConviTEC.Pedidos.Api' $pPed '/api/v1/pedidos' $argsPedidos),
+    (Servicio 'web' 'WebVentas\src\ConviTEC.Web' 'ConviTEC.Web' $pWeb '/api/v1/sede' @(
+        '--sede', $Sede, '--datos', (Q $Datos), '--urls', $urlWeb))
 )
 
 $lanzados = @()
@@ -148,5 +189,6 @@ finally {
 }
 
 Write-Host ''
-Write-Host ('Sede ' + $Sede + ' en marcha. Abra http://127.0.0.1:5301') -ForegroundColor Green
-Write-Host ('Registros en ' + $logs + '. Para detener: ./scripts/iniciar-sede.ps1 -Detener')
+Write-Host ('Sede ' + $Sede + ' en marcha. Abra ' + $urlWeb) -ForegroundColor Green
+$comandoDetener = './scripts/iniciar-sede.ps1 -Detener' + $(if ($Datos -ne [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\datos-integracion'))) { ' -Sede ' + $Sede } else { '' })
+Write-Host ('Registros en ' + $logs + '. Para detener: ' + $comandoDetener)

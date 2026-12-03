@@ -5,20 +5,30 @@
 .DESCRIPTION
   Descarga una sola vez Erlang/OTP y RabbitMQ Server (zip oficiales de GitHub) en %LOCALAPPDATA%\ConviTEC\broker
   y los ejecuta desde ahi. El broker solo escucha en 127.0.0.1:5672 (usuario guest/guest, que RabbitMQ limita a
-  loopback). Sus datos viven en esa misma carpeta, aparte de los de la aplicacion.
+  loopback; con -Red escucha en toda la red). Sus datos viven en esa misma carpeta, aparte de los de la aplicacion.
   Si ya hay algo escuchando en el puerto 5672 (por ejemplo un RabbitMQ instalado por usted), no arranca otro:
   lo reutiliza, y -Detener no lo toca.
 
 .PARAMETER Accion
   Iniciar (por omision), Detener o Estado.
 
+.PARAMETER Red
+  Escucha en todas las interfaces (0.0.0.0:5672) para que las sedes de OTRO equipo se conecten. guest/guest solo
+  funciona desde la propia maquina, asi que se crea el usuario -Usuario con la clave -Clave (obligatoria con -Red).
+  Si la sesion es de administrador tambien abre el puerto 5672 en el firewall de Windows (perfiles Privado y Dominio);
+  si no, imprime el comando que hay que ejecutar como administrador.
+
 .EXAMPLE
   ./scripts/broker-local.ps1            # inicia (y descarga la primera vez)
   ./scripts/broker-local.ps1 Detener    # lo detiene si lo inicio este script
+  ./scripts/broker-local.ps1 -Red -Clave MiClave123   # accesible desde otros equipos de la red
 #>
 param(
     [ValidateSet('Iniciar', 'Detener', 'Estado')]
-    [string]$Accion = 'Iniciar'
+    [string]$Accion = 'Iniciar',
+    [switch]$Red,
+    [string]$Usuario = 'convitec',
+    [string]$Clave = ''
 )
 $ErrorActionPreference = 'Stop'
 $base = Join-Path $env:LOCALAPPDATA 'ConviTEC\broker'
@@ -28,21 +38,57 @@ $registro = Join-Path $base 'broker.pid'
 $versionOtp = 'OTP-27.3.4.20'
 $versionRabbit = 'v4.4.1'
 
-function Puerto-Abierto {
+function Puerto-Abierto([string]$direccion = '127.0.0.1') {
     try {
         $c = [System.Net.Sockets.TcpClient]::new()
-        $ok = $c.ConnectAsync('127.0.0.1', 5672).Wait(1500)
+        $ok = $c.ConnectAsync($direccion, 5672).Wait(1500)
         $c.Dispose()
         return $ok
     } catch { return $false }
 }
 
+# Direcciones IPv4 de este equipo en la red (sin loopback ni autoasignadas 169.254.x.x).
+function Direcciones-Red {
+    @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
+        ForEach-Object { $_.IPAddress })
+}
+
 function Entorno-Broker {
     $env:ERLANG_HOME = $erlang
     $env:RABBITMQ_BASE = Join-Path $base 'datos'
-    $env:RABBITMQ_NODE_IP_ADDRESS = '127.0.0.1'
+    $env:RABBITMQ_NODE_IP_ADDRESS = $(if ($Red) { '0.0.0.0' } else { '127.0.0.1' })
     $env:RABBITMQ_NODENAME = 'convitec@localhost'
     New-Item -ItemType Directory -Force $env:RABBITMQ_BASE | Out-Null
+}
+
+# Con -Red: crea (o actualiza) el usuario de red, abre el firewall y muestra la URI que usan las sedes remotas.
+function Configurar-Red {
+    $ctl = Join-Path $rabbit 'sbin\rabbitmqctl.bat'
+    & $ctl add_user $Usuario $Clave *> $null
+    if ($LASTEXITCODE -ne 0) {
+        & $ctl change_password $Usuario $Clave *> $null
+        if ($LASTEXITCODE -ne 0) { throw ('No se pudo crear ni actualizar el usuario ' + $Usuario + ' en RabbitMQ.') }
+    }
+    & $ctl set_permissions -p / $Usuario '.*' '.*' '.*' *> $null
+    if ($LASTEXITCODE -ne 0) { throw ('No se pudieron asignar permisos a ' + $Usuario + '.') }
+
+    $regla = 'ConviTEC RabbitMQ 5672'
+    $comando = 'New-NetFirewallRule -DisplayName "' + $regla + '" -Direction Inbound -Protocol TCP -LocalPort 5672 -Action Allow -Profile Private,Domain'
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (Get-NetFirewallRule -DisplayName $regla -ErrorAction SilentlyContinue) {
+        Write-Host 'Firewall: la regla del puerto 5672 ya existe.'
+    } elseif ($admin) {
+        New-NetFirewallRule -DisplayName $regla -Direction Inbound -Protocol TCP -LocalPort 5672 -Action Allow -Profile Private, Domain | Out-Null
+        Write-Host 'Firewall: puerto 5672 abierto (perfiles Privado y Dominio).'
+    } else {
+        Write-Host 'Firewall: abra el puerto 5672 ejecutando esto en PowerShell como administrador:' -ForegroundColor Yellow
+        Write-Host ('  ' + $comando)
+        Write-Host '  (si la red esta marcada como Publica, cambiela a Privada o use -Profile Any)'
+    }
+    Write-Host ''
+    Write-Host 'Desde los otros equipos use una de estas URI (-Rabbit):' -ForegroundColor Green
+    foreach ($ip in (Direcciones-Red)) { Write-Host ('  amqp://' + $Usuario + ':' + $Clave + '@' + $ip + ':5672/') }
 }
 
 function Instalar {
@@ -76,7 +122,17 @@ switch ($Accion) {
         Write-Host 'Broker detenido.'
     }
     'Iniciar' {
-        if (Puerto-Abierto) { Write-Host 'Ya hay un broker en 127.0.0.1:5672: se reutiliza.'; return }
+        if ($Red -and [string]::IsNullOrWhiteSpace($Clave)) { throw 'Con -Red indique la clave del usuario de red: -Clave <clave>.' }
+        if (Puerto-Abierto) {
+            if (-not $Red) { Write-Host 'Ya hay un broker en 127.0.0.1:5672: se reutiliza.'; return }
+            $alcanzable = @(Direcciones-Red | Where-Object { Puerto-Abierto $_ })
+            if ($alcanzable.Count -eq 0) {
+                throw 'Ya hay un broker en 5672 pero solo escucha en este equipo. Detengalo (./scripts/broker-local.ps1 Detener, o el servicio RabbitMQ si lo instalo usted) y repita con -Red.'
+            }
+            if (Test-Path $registro) { Entorno-Broker; Configurar-Red }
+            else { Write-Host 'Ya hay un broker accesible por red que no inicio este script: se reutiliza. Cree usted el usuario de red.' }
+            return
+        }
         Instalar
         Entorno-Broker
         $salida = Join-Path $base 'broker.log'
@@ -84,7 +140,11 @@ switch ($Accion) {
             -RedirectStandardOutput $salida -RedirectStandardError (Join-Path $base 'broker.err.log')
         $p.Id | Set-Content $registro
         for ($i = 0; $i -lt 90; $i++) {
-            if (Puerto-Abierto) { Write-Host 'Broker listo en amqp://guest:guest@127.0.0.1:5672/'; return }
+            if (Puerto-Abierto) {
+                if ($Red) { Write-Host 'Broker listo y escuchando en toda la red (puerto 5672).'; Configurar-Red }
+                else { Write-Host 'Broker listo en amqp://guest:guest@127.0.0.1:5672/' }
+                return
+            }
             if ($p.HasExited) { break }
             Start-Sleep -Seconds 2
         }

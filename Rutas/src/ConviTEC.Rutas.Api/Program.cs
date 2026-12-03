@@ -49,11 +49,12 @@ builder.Services.AddSingleton(servicios => new ServicioRecorridosApi(
     builder.Configuration.GetValue<bool>("Rutas:ModoDemostracion")));
 builder.Services.AddSingleton(new ServicioValidacionRutasApi(grafo, datos.Sedes));
 
-string rutaRecorridos = Path.Combine(
-    builder.Environment.ContentRootPath,
-    "Datos",
-    "recorridos.json"
-);
+// Rutas:Recorridos (variable Rutas__Recorridos) fija el archivo de recorridos de esta instancia, de modo que varias
+// sedes en el mismo equipo no compartan estado. Sin esa configuración se conserva la ubicación de siempre.
+string? recorridosConfigurado = builder.Configuration["Rutas:Recorridos"];
+string rutaRecorridos = string.IsNullOrWhiteSpace(recorridosConfigurado)
+    ? Path.Combine(builder.Environment.ContentRootPath, "Datos", "recorridos.json")
+    : Path.GetFullPath(recorridosConfigurado);
 
 AlmacenRecorridos almacen = new AlmacenRecorridos(rutaRecorridos);
 

@@ -87,9 +87,17 @@ Su rama `feature/pedidos` era una base de 521 líneas sin API ni pruebas y no co
 - **Réplica de catálogo entre dos sedes reales.** `./scripts/dos-sedes.ps1` levanta dos procesos de Inventario (San José y Liberia) con datos separados, repone en San José por la API normal y consulta desde Liberia hasta recibir la nueva disponibilidad por mensajería (ver el [README](../README.md)).
 - **Cancelación entre sedes.** `CancelacionMultisedeTests` usa dos Inventarios reales (archivos en disco) y comprueba las cantidades finales; `CancelacionTransportesTests` repite el caso por HTTP y por RabbitMQ.
 
-## Lo que no se comprobó
+## Varias sedes completas en varios equipos
 
-- **Varias sedes con su propia web, sus propios recorridos y su propio Pedidos**, cada una en procesos separados. Se probó una sede completa de punta a punta (`prueba-integral.ps1`), dos Inventarios reales sincronizados por RabbitMQ y el reparto de un pedido entre dos Inventarios reales dentro de las pruebas; no hay un script que levante dos sedes completas.
+`scripts/sedes-equipo.ps1` levanta las sedes que le tocan a un equipo (cada una con sus cuatro servicios, puertos propios y datos en `datos-sedes/<sede>`) y `scripts/broker-local.ps1 -Red` deja RabbitMQ accesible desde la red. Entre sedes el stock viaja siempre por RabbitMQ (`--rabbitmq` y `--sedes` en Pedidos, `--rabbitmq` y `--remotas` en Inventario); dentro de una sede se mantiene el HTTP por loopback. Pasos en el [README](../README.md#ejecución-cuatro-sedes-en-dos-o-más-computadoras).
+
+Cambios necesarios: Rutas lee `Rutas:Recorridos` (variable `Rutas__Recorridos`) para guardar `recorridos.json` fuera de su carpeta de proyecto, y así dos sedes del mismo equipo no comparten el archivo. Sin esa variable conserva la ubicación de siempre.
+
+## Lo que se comprobó y lo que no
+
+- **Se comprobó** (`scripts/prueba-red.ps1`): las cuatro sedes en marcha en un mismo equipo, repartidas en dos grupos de dos que se conectan al broker por la IP de red del equipo, no por loopback. Un pedido hecho en una sede de un grupo se abasteció con otra del otro grupo (SJ→ALA y ALA→LIB), y la existencia de la sede remota bajó en su propia API.
+- **No se comprobó** con dos computadoras físicas: quedan por verificar en la red real el firewall del puerto 5672 y la visibilidad entre equipos. `sedes-equipo.ps1` falla con un mensaje claro si el broker no responde.
+- **Recorridos y entregas de un pedido repartido entre sedes de equipos distintos.** La prueba de red llega hasta `PENDIENTE_DESPACHO`; el despacho (Rutas y Web) se prueba por sede con `prueba-integral.ps1`.
 
 ## Cancelación entre sedes
 
