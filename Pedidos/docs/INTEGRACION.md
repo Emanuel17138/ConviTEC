@@ -12,7 +12,7 @@ Ya existe: `GET /api/v1/rutas/validar?origen=SEDE_SJ&destino=HER` responde `{ "a
 
 ## Configuración
 
-Ver el [README de Pedidos](../README.md) y la [guía de integración](../../docs/integracion.md). La sede propia debe ser el código común de las sedes (en la demostración, `SEDE_SJ`), y la sede proveedora de cada línea sale del catálogo global de Inventario: este módulo no inventa qué sede tiene stock.
+Ver el [README de Pedidos](../README.md) y el [README principal](../../README.md). La sede propia debe ser el código común de las sedes (en la demostración, `SEDE_SJ`), y la sede proveedora de cada línea sale del catálogo global de Inventario: este módulo no inventa qué sede tiene stock.
 
 ## Cancelación completa (antes «límite transaccional»)
 

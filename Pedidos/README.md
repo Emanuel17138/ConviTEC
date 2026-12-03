@@ -1,6 +1,6 @@
 # Pedidos — ConviTEC
 
-Módulo de pedidos de una sede (C#, .NET 10). Recibe el pedido del dependiente, elige qué sedes lo abastecen con el catálogo global, valida la ruta, reserva y confirma el stock, lo entrega a Rutas para el reparto y, al entregarlo, registra la venta. Integración completa: [docs/integracion.md](../docs/integracion.md).
+Módulo de pedidos de una sede (C#, .NET 10). Recibe el pedido del dependiente, elige qué sedes lo abastecen con el catálogo global, valida la ruta, reserva y confirma el stock, lo entrega a Rutas para el reparto y, al entregarlo, registra la venta. Cómo ejecutarlo junto con los demás módulos: [README principal](../README.md).
 
 ## Estructura
 

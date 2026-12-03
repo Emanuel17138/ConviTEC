@@ -16,7 +16,7 @@ Abra [la web de San José](http://127.0.0.1:5301). En otra instancia use su cód
 
 ### Conectar las pantallas a los compañeros
 
-Lo más sencillo es `./scripts/iniciar-sede.ps1 -Limpiar` desde la raíz: arranca Inventario, Rutas, Pedidos y esta web ya configurados (ver [la guía de integración](../docs/integracion.md)). Para conectarlos a mano, defina en el proceso web las direcciones de los tres servicios **de la misma sede**:
+Lo más sencillo es `./scripts/iniciar-sede.ps1 -Limpiar` desde la raíz: arranca Inventario, Rutas, Pedidos y esta web ya configurados (ver el [README principal](../README.md)). Para conectarlos a mano, defina en el proceso web las direcciones de los tres servicios **de la misma sede**:
 
 ```powershell
 $env:Modulos__Inventario = 'http://127.0.0.1:5101'
@@ -59,7 +59,7 @@ Pedidos debe persistir primero el estado ENTREGADO y la intención de venta. El 
 
 ## Estado de la integración
 
-Los cuatro módulos están integrados en la rama `integracion` y se ejecutan juntos con `./scripts/iniciar-sede.ps1`. El detalle de cada contrato y de lo que se cambió en cada módulo está en [docs/integracion.md](../docs/integracion.md). Para esta web:
+Los cuatro módulos están integrados y se ejecutan juntos con `./scripts/iniciar-sede.ps1` (una sede) o `./scripts/sedes-equipo.ps1` (varias sedes y computadoras); ver el [README principal](../README.md). Para esta web:
 
 | Pieza | Situación |
 |---|---|

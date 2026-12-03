@@ -10,7 +10,7 @@ $env:ASPNETCORE_URLS = 'http://127.0.0.1:5155'
 dotnet run --project Rutas/src/ConviTEC.Rutas.Api
 ```
 
-Debe iniciarse por HTTP: el perfil `https` redirige y la web no sigue redirecciones. Las sedes y sus códigos (`SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA`, `SEDE_LIM`) salen de `src/ConviTEC.Rutas/Datos/rutas.json`. El estado de los recorridos se guarda en `src/ConviTEC.Rutas.Api/Datos/recorridos.json` (no se versiona).
+Debe iniciarse por HTTP: el perfil `https` redirige y la web no sigue redirecciones. Las sedes y sus códigos (`SEDE_SJ`, `SEDE_LIB`, `SEDE_ALA`, `SEDE_LIM`) salen de `src/ConviTEC.Rutas/Datos/rutas.json`. El estado de los recorridos se guarda por omisión en `src/ConviTEC.Rutas.Api/Datos/recorridos.json` (no se versiona). Con la variable `Rutas__Recorridos` (o `Rutas:Recorridos`) se puede indicar otro archivo; los scripts de `scripts/` lo hacen para que cada sede de una misma computadora tenga el suyo.
 
 ## API (`/api/v1`)
 
