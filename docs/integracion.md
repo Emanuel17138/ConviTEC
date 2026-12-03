@@ -18,10 +18,10 @@ Esta guía describe cómo se conectan Inventario, Pedidos, Rutas y la Web de una
     (5101)         (5201)  validar   (5155)                                                   │
        ▲              │ ◄── cargas, entregas (clave) ──┘                                      │
        │ comandos de  │                                                                       │
-       └─ stock (HTTP o RabbitMQ) ◄─ reservar / confirmar / liberar ── Pedidos ───────────────┘
+       └─ stock (HTTP o RabbitMQ) ◄─ reservar / confirmar / revertir ─ Pedidos ───────────────┘
 ```
 
-1. **Nuevo pedido** (`POST /api/v1/pedidos`). Pedidos lee el catálogo global de su Inventario, toma nombre y precio de cada producto, reparte cada línea entre las sedes con disponibilidad (primero la propia), valida con Rutas que el destino sea alcanzable, reserva el stock en cada sede proveedora y lo confirma. El pedido queda `PENDIENTE_DESPACHO`. Si algo falla, libera las reservas y el pedido queda `CANCELADO` con su motivo.
+1. **Nuevo pedido** (`POST /api/v1/pedidos`). Pedidos lee el catálogo global de su Inventario, toma nombre y precio de cada producto, reparte cada línea entre las sedes con disponibilidad (primero la propia), valida con Rutas que el destino sea alcanzable, reserva el stock en cada sede proveedora y lo confirma. El pedido queda `PENDIENTE_DESPACHO`. Si algo falla, revierte lo que haya hecho cada sede (reservas y también descuentos ya confirmados) y el pedido queda `CANCELADO` con su motivo cuando todos los inventarios están conciliados.
 2. **Iniciar recorrido** (`POST /api/v1/recorridos`). Rutas pide a Pedidos los pendientes creados hasta la hora de corte; esos pedidos pasan a `EN_REPARTO`.
 3. **Confirmar entrega** (`POST /api/v1/recorridos/{id}/entregas`). Rutas avisa a Pedidos con la hora de llegada y los minutos acumulados de la parada. Pedidos guarda `ENTREGADO` y la intención de venta, y envía la venta a la Web; si la Web no responde, lo reintenta cada pocos segundos. La venta se identifica por `pedidoId`, así que repetir el envío nunca duplica.
 4. **Ventas** (web). Ingresos, unidades, producto estrella y rendimiento en colones por minuto salen de esas ventas.
@@ -56,7 +56,8 @@ La réplica del catálogo entre sedes sigue siendo por RabbitMQ (`SincronizadorC
 - **Nuevo** `Inventario.Api/Http/RutasComandosStock.cs`: el endpoint `POST /interno/v1/comandos-stock` descrito arriba.
 - `ServidorSede.Crear`: dos parámetros opcionales al final (`despachadorHttp`, `claveInterna`) que registran ese endpoint. Los llamadores existentes no cambian.
 - `Program.cs`: `--rabbitmq ninguno` evita el servicio de mensajería (que reintentaba conectarse cada 5 s sin broker) y pasa el despachador a `ServidorSede`.
-- **Nuevas** pruebas `Api/ComandosStockHttpTests.cs` (10).
+- **Nuevo comando** `stock.revertir` (`ProveedorStock.Revertir`, `ClienteInventario.CrearRevertir`, estado de lote `DEVUELTA`): compensación idempotente que permite cancelar un pedido aunque otra sede ya haya descontado. Ver [lotes-reserva.md](../Inventario/docs/lotes-reserva.md).
+- **Nuevas** pruebas `Api/ComandosStockHttpTests.cs` (11) y `Negocio/RevertirStockTests.cs` (8), más una de RabbitMQ real.
 
 ### Rutas (integrante 3)
 - **Nuevo** `Api/Servicios/PuertoPedidosHttp.cs`: implementa `IPuertoPedidos` por HTTP. Se usa cuando se define `Pedidos:Url`; sin ella queda `PuertoPedidosNoDisponible`.
@@ -69,23 +70,27 @@ La réplica del catálogo entre sedes sigue siendo por RabbitMQ (`SincronizadorC
 Su rama `feature/pedidos` era una base de 521 líneas sin API ni pruebas y no compilaba. Se movió a `Pedidos/src/ConviTEC.Pedidos` y se completó:
 - `ClienteStockPedidosRabbit.cs`: se corrigió el error de compilación (el lambda llamaba `_` a su primer parámetro y rompía los `out _`).
 - `ModelosPedido.cs`: estados que entiende la web (`RESERVANDO`, `PENDIENTE_DESPACHO`, `EN_REPARTO`, `ENTREGADO`, …), líneas con nombre y precio histórico, asignaciones por sede, datos de entrega y venta.
-- `ServicioPedidos.cs` (reescrito): saga con catálogo, reparto, ruta, reservas y confirmación; cancelación con liberación (también de reservas inciertas); `REQUIERE_REVISION` si falla una liberación o una confirmación parcial; idempotencia por `solicitudId`; recuperación de pedidos interrumpidos; tomar cargas, registrar entrega y reintentar la venta.
+- `ServicioPedidos.cs` (reescrito): saga con catálogo, reparto, ruta, reservas y confirmación; cancelación conciliada con `stock.revertir` (también de reservas y confirmaciones inciertas) con el progreso por sede guardado; `REQUIERE_REVISION` solo si una sede rechaza revertir; idempotencia por `solicitudId`; recuperación y reintento de pedidos interrumpidos; tomar cargas, registrar entrega y reintentar la venta.
 - **Nuevos**: `Puertos.cs`, `ClienteStockPedidosHttp.cs`, `ConsultaCatalogoHttp.cs`, `PuertoVentasHttp.cs`, `ConviTEC.Pedidos.Api` (endpoints) y `ConviTEC.Pedidos.Tests` (54 pruebas).
 - `ClienteRutasPedido.cs`: un fallo de comunicación con Rutas ya no se confunde con «sin ruta».
 - `RepositorioPedidosJson.cs`: guarda con `Flush(true)` y los estados como texto.
-- Se conservaron sus arreglos propios (sin `List` ni LINQ) y su criterio de no declarar cancelado un pedido cuya confirmación remota falló.
+- Se conservaron sus arreglos propios (sin `List` ni LINQ) y su criterio de no declarar cancelado un pedido hasta que las sedes lo confirmen: ahora lo cumple conciliando en lugar de dejarlo en revisión.
 
 ### Web (integrante 4)
 - El proxy admite `POST /api/v1/recorridos` (la sede la fija la instancia, no el navegador) y `POST …/entregas` (verifica antes que el recorrido sea de la sede).
 - Recorridos: botón «Iniciar recorrido» y un botón «Confirmar entrega» por pedido de la parada.
 - `Program.cs`: mensaje claro cuando la sede no puede arrancar.
 
-## Lo que no se pudo comprobar aquí
+## Qué se comprobó y cómo
 
-- **RabbitMQ.** No hay broker en el equipo de desarrollo. El transporte RabbitMQ de Pedidos compila pero no se ejecutó, y 18 pruebas de Inventario que lo necesitan no pasan sin él (son las mismas que antes de la integración).
-- **La réplica de catálogo entre sedes** (`catalogo.actualizado`), por lo mismo. El reparto entre sedes se probó con dos Inventarios reales y un `catalogo-replicado.json` sembrado.
-- **Varias sedes con su propia web y sus propios recorridos.** Se probó una sede completa y el abastecimiento desde una segunda sede, no dos sedes completas.
+- **RabbitMQ real.** Las pruebas de Inventario y de Pedidos que usan el broker pasan con un RabbitMQ local (`./scripts/broker-local.ps1` lo levanta sin instalar nada). Sin broker, esas pruebas fallan al no poder conectar: no son defectos del código.
+- **Réplica de catálogo entre dos sedes reales.** `./scripts/dos-sedes.ps1` levanta dos procesos de Inventario (San José y Liberia) con datos separados, repone en San José por la API normal y consulta desde Liberia hasta recibir la nueva disponibilidad por mensajería (ver el [README](../README.md)).
+- **Cancelación entre sedes.** `CancelacionMultisedeTests` usa dos Inventarios reales (archivos en disco) y comprueba las cantidades finales; `CancelacionTransportesTests` repite el caso por HTTP y por RabbitMQ.
 
-## Límite del protocolo de stock
+## Lo que no se comprobó
 
-Una confirmación de stock ya aplicada no se puede deshacer con `stock.liberar`. Si en un pedido repartido entre varias sedes una confirmación falla después de otra exitosa, el pedido queda `REQUIERE_REVISION` con el motivo `CONFIRMACION_PARCIAL`. Un rollback completo requeriría una operación compensatoria en Inventario o una confirmación en dos fases.
+- **Varias sedes con su propia web, sus propios recorridos y su propio Pedidos**, cada una en procesos separados. Se probó una sede completa de punta a punta (`prueba-integral.ps1`), dos Inventarios reales sincronizados por RabbitMQ y el reparto de un pedido entre dos Inventarios reales dentro de las pruebas; no hay un script que levante dos sedes completas.
+
+## Cancelación entre sedes
+
+Una confirmación ya aplicada no se deshace con `stock.liberar` (devuelve `ESTADO_INCOMPATIBLE`), pero sí con `stock.revertir`. Si en un pedido repartido entre varias sedes una confirmación falla después de otra exitosa, Pedidos cancela el pedido, revierte en todas las sedes (devolviendo lo ya descontado) y lo marca `CANCELADO` solo cuando todas acusan. Si una sede no responde, el pedido sigue `CANCELANDO` y se reintenta hasta conciliar, incluso después de un reinicio. Los pasos están en el [README de Pedidos](../Pedidos/README.md#qué-hace-ante-los-fallos).

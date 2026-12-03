@@ -14,6 +14,6 @@ Ya existe: `GET /api/v1/rutas/validar?origen=SEDE_SJ&destino=HER` responde `{ "a
 
 Ver el [README de Pedidos](../README.md) y la [guía de integración](../../docs/integracion.md). La sede propia debe ser el código común de las sedes (en la demostración, `SEDE_SJ`), y la sede proveedora de cada línea sale del catálogo global de Inventario: este módulo no inventa qué sede tiene stock.
 
-## Límite transaccional importante
+## Cancelación completa (antes «límite transaccional»)
 
-La reserva de todas las sedes y la validación de ruta se pueden cancelar liberando reservas. Sin embargo, el contrato actual no permite deshacer una confirmación que ya descontó stock. Si una confirmación remota falla después de otra exitosa, el pedido queda `RequiereRevision`; no se declara cancelado falsamente. Para rollback completo ante fallos durante la confirmación, Inventario tendría que implementar una operación compensatoria de devolución o una confirmación coordinada de dos fases.
+Antes, el contrato de stock no permitía deshacer una confirmación ya aplicada y un pedido repartido entre sedes quedaba `REQUIERE_REVISION` con descuento parcial. Se resolvió con una operación compensatoria en Inventario, `stock.revertir`, y una cancelación conciliada en Pedidos: ver el [README de Pedidos](../README.md#qué-hace-ante-los-fallos), [`Inventario/docs/lotes-reserva.md`](../../Inventario/docs/lotes-reserva.md) y las pruebas `CancelacionMultisedeTests` y `CancelacionTransportesTests`.

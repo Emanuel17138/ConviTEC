@@ -7,7 +7,7 @@ Transporte de los comandos de stock entre sedes. El negocio (`ProveedorStock`) n
 | `Sobre`, `CodificadorSobre` | `ConviTEC.Inventario` (`Mensajeria/`) | Sobre v1 `{version,tipo,mensajeId,correlacionId,origenSedeId,destinoSedeId,cuerpo}` en JSON UTF-8 camelCase. La decodificación nunca lanza: devuelve el motivo. |
 | `TopologiaConvitec` | idem | Nombres: exchange `convitec.v1`, colas `inventario.<sedeId>` y `pedidos.<sedeId>`. |
 | `DespachadorInventario`, `IManejadorMensaje` | idem | Valida el sobre (versión, destino) y entrega al manejador registrado para el `tipo`. |
-| `ManejadorComandosStock` | idem | Atiende `stock.reservar`, `stock.confirmar`, `stock.liberar` con `ProveedorStock` y arma `stock.resultado`. |
+| `ManejadorComandosStock` | idem | Atiende `stock.reservar`, `stock.confirmar`, `stock.liberar` y `stock.revertir` con `ProveedorStock` y arma `stock.resultado`. |
 | `ClienteInventario` | idem | Lo usa Pedidos (Integrante 2): arma, envía y lee resultados. |
 | `IPublicadorMensajes` | idem | Puerto de salida. |
 | `ConexionRabbit`, `PublicadorRabbit`, `ConsumidorInventario` | `ConviTEC.Inventario.Rabbit` | Adaptador RabbitMQ (`RabbitMQ.Client` 7). |
@@ -62,6 +62,8 @@ if (ClienteInventario.TryLeerResultado(sobreRecibido, out ResultadoStock? r, out
 
 Una petición nueva usa su `mensajeId` como `correlacionId`. Un reintento reutiliza el sobre completo. `EnviarAsync` lanza `EnvioFallidoException` si el broker no confirma o no hay cola; Pedidos conserva la intención y reintenta.
 
+`CrearRevertir(mensajeId, proveedora, pedidoId)` arma `stock.revertir`, la compensación que Pedidos usa para cancelar un pedido (ver [lotes-reserva.md](lotes-reserva.md)). La misma orden viaja por HTTP (`POST /interno/v1/comandos-stock`) con el mismo sobre.
+
 ## Cómo suma RF03
 
 `ManejadorMensajesCatalogo` es un `IManejadorMensaje` con los tipos `catalogo.actualizado`, `catalogo.solicitar` y `catalogo.instantanea`, registrado en `Program.cs` con `despachador.Registrar(...)`. No toca el consumidor ni el despachador. La instantánea que responde a una solicitud sale como cualquier otra salida del despacho: el consumidor la publica en `inventario.<origen>` y después acusa. El envío de los cambios y la solicitud de instantáneas los hace `SincronizadorCatalogo`, que corre dentro de `ServicioMensajeria` sobre el mismo `PublicadorRabbit`. Ver [sincronizacion-catalogo.md](sincronizacion-catalogo.md).
@@ -84,4 +86,4 @@ Instalar Erlang/OTP y RabbitMQ Server, y activar el panel de administración: `r
 - Sin broker: `CodificadorSobreTests`, `DespachadorInventarioTests`, `ManejadorComandosStockTests`, `ClienteInventarioTests`, `IdentificadorDerivadoTests`.
 - Sin broker, catálogo: `CuerpoCatalogoTests`, `ManejadorMensajesCatalogoTests`, `SincronizadorCatalogoTests` y `RetiroSalidasTests`.
 - Con RabbitMQ real, catálogo: `RabbitCatalogoTests` (ver [sincronizacion-catalogo.md](sincronizacion-catalogo.md)).
-- Con RabbitMQ real: `RabbitDosSedesTests`. Usan `amqp://guest:guest@localhost:5672/` o la URI de `CONVITEC_RABBITMQ_TEST`. Cada prueba crea sedes con prefijo único (`T<hex>-LIB`, `T<hex>-SJ`) y borra sus colas. Cubren: reservar y confirmar entre dos sedes, liberar, dos reservas simultáneas de 4 contra 5, liberación anticipada, reintento del mismo sobre, reinicio entre el descuento y el acuse, comando enviado con la sede apagada, mensaje ilegible, publicación sin cola y conexión inalcanzable.
+- Con RabbitMQ real: `RabbitDosSedesTests`. Usan `amqp://guest:guest@localhost:5672/` o la URI de `CONVITEC_RABBITMQ_TEST`. Cada prueba crea sedes con prefijo único (`T<hex>-LIB`, `T<hex>-SJ`) y borra sus colas. Cubren: reservar y confirmar entre dos sedes, liberar, revertir una confirmación (devuelve la existencia una sola vez), dos reservas simultáneas de 4 contra 5, liberación anticipada, reintento del mismo sobre, reinicio entre el descuento y el acuse, comando enviado con la sede apagada, mensaje ilegible, publicación sin cola y conexión inalcanzable.

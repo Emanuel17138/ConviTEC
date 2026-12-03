@@ -89,7 +89,8 @@ internal static class CuerpoResultado
     private static bool EsOperacionDeStock(string operacion) =>
         string.Equals(operacion, TiposComandoStock.Reservar, StringComparison.Ordinal)
         || string.Equals(operacion, TiposComandoStock.Confirmar, StringComparison.Ordinal)
-        || string.Equals(operacion, TiposComandoStock.Liberar, StringComparison.Ordinal);
+        || string.Equals(operacion, TiposComandoStock.Liberar, StringComparison.Ordinal)
+        || string.Equals(operacion, TiposComandoStock.Revertir, StringComparison.Ordinal);
 
     private static bool EsCodigoConocido(string codigo) =>
         string.Equals(codigo, CodigosResultado.Ok, StringComparison.Ordinal)

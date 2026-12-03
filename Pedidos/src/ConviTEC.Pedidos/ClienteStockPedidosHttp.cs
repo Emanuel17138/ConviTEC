@@ -59,6 +59,9 @@ public sealed class ClienteStockPedidosHttp : IClienteStockPedidos
     public Task<ResultadoStock> LiberarAsync(string pedidoId, string proveedora, CancellationToken ct = default) =>
         EjecutarAsync(proveedora, _cliente.CrearLiberar(ClienteInventario.NuevoMensajeId(), proveedora, pedidoId), ct);
 
+    public Task<ResultadoStock> RevertirAsync(string pedidoId, string proveedora, CancellationToken ct = default) =>
+        EjecutarAsync(proveedora, _cliente.CrearRevertir(ClienteInventario.NuevoMensajeId(), proveedora, pedidoId), ct);
+
     private async Task<ResultadoStock> EjecutarAsync(string proveedora, Sobre comando, CancellationToken ct)
     {
         Uri? origen = null;

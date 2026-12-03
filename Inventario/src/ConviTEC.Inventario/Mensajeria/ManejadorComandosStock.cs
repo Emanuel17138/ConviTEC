@@ -7,7 +7,7 @@ using ConviTEC.Inventario.Persistencia;
 
 namespace ConviTEC.Inventario.Mensajeria;
 
-/// Atiende <c>stock.reservar</c>, <c>stock.confirmar</c> y <c>stock.liberar</c>: saca el comando del sobre, lo
+/// Atiende <c>stock.reservar</c>, <c>stock.confirmar</c>, <c>stock.liberar</c> y <c>stock.revertir</c>: saca el comando del sobre, lo
 /// aplica con <see cref="ProveedorStock"/> (que lo deja durable) y arma el <c>stock.resultado</c> para la cola de
 /// pedidos de la coordinadora. La respuesta solo existe después de persistir. Si el guardado falla no hay respuesta
 /// y el mensaje se devuelve a la cola: el mismo comando se procesará de nuevo como nuevo.
@@ -18,6 +18,7 @@ public sealed class ManejadorComandosStock : IManejadorMensaje
         TiposComandoStock.Reservar,
         TiposComandoStock.Confirmar,
         TiposComandoStock.Liberar,
+        TiposComandoStock.Revertir,
     };
 
     private readonly string _sedeId;
@@ -65,6 +66,8 @@ public sealed class ManejadorComandosStock : IManejadorMensaje
                 return _proveedor.Confirmar(new SolicitudDecision(sobre.MensajeId, sobre.OrigenSedeId, pedidoId));
             case TiposComandoStock.Liberar:
                 return _proveedor.Liberar(new SolicitudDecision(sobre.MensajeId, sobre.OrigenSedeId, pedidoId));
+            case TiposComandoStock.Revertir:
+                return _proveedor.Revertir(new SolicitudDecision(sobre.MensajeId, sobre.OrigenSedeId, pedidoId));
             default:
                 throw new InvalidOperationException($"Tipo '{sobre.Tipo}' no es un comando de stock.");
         }

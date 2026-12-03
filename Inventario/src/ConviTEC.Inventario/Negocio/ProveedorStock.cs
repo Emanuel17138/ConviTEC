@@ -40,6 +40,16 @@ public sealed class ProveedorStock
             HuellaComando.DeDecision(solicitud), EstadoReserva.Inexistente, (cambio, pedidoId) => LiberarLote(cambio, solicitud, pedidoId));
     }
 
+    /// Compensación de un pedido que se cancela: deja el lote en un estado final sin importar en cuál estuviera.
+    /// Es la única forma de deshacer una confirmación ya descontada y es idempotente (ver <see cref="RevertirLote"/>).
+    public ResultadoStock Revertir(SolicitudDecision solicitud)
+    {
+        ArgumentNullException.ThrowIfNull(solicitud, nameof(solicitud));
+        return Procesar(TiposComandoStock.Revertir, solicitud.MensajeId, solicitud.OrigenSedeId, solicitud.PedidoId,
+            HuellaComando.DeDecision(solicitud), EstadoReserva.Inexistente,
+            (cambio, pedidoId) => RevertirLote(cambio, pedidoId, solicitud.OrigenSedeId));
+    }
+
     /// Pasos comunes: duplicados, pedidoId válido y coordinadora autorizada. Lo demás lo decide <paramref name="efecto"/>.
     /// <paramref name="estadoSinLote"/> es el estado que se informa cuando no hay lote que describir.
     private ResultadoStock Procesar(
@@ -271,6 +281,58 @@ public sealed class ProveedorStock
             default:
                 return Resultado(tipo, pedidoId, lote.Estado, CodigosResultado.EstadoIncompatible,
                     $"No se puede liberar un lote {TextoEstadoReserva.ATexto(lote.Estado)}.");
+        }
+    }
+
+    // ---- stock.revertir ----
+
+    /// Desde cualquier estado del lote deja al pedido sin efecto en esta sede:
+    /// sin lote crea LIBERADA (una reserva tardía ya no retiene); RESERVADA o RECHAZADA pasan a LIBERADA;
+    /// CONFIRMADA devuelve las unidades a la existencia y pasa a DEVUELTA. LIBERADA y DEVUELTA ya son finales y
+    /// responden OK sin tocar nada, de modo que repetir la orden (reintento, reinicio, reentrega) nunca devuelve dos veces.
+    private static ResultadoStock RevertirLote(CambioInventario cambio, string pedidoId, string origenSedeId)
+    {
+        const string tipo = TiposComandoStock.Revertir;
+
+        if (!cambio.BuscarLote(pedidoId, out LoteReserva? lote))
+        {
+            cambio.CrearLote(new LoteReserva(pedidoId, origenSedeId, EstadoReserva.Liberada, Array.Empty<LineaReserva>()));
+            return Resultado(tipo, pedidoId, EstadoReserva.Liberada, CodigosResultado.Ok,
+                "Reversión registrada antes de la reserva.");
+        }
+
+        switch (lote.Estado)
+        {
+            case EstadoReserva.Reservada:
+                LineaReserva[] reservadas = lote.Lineas();
+                for (int i = 0; i < reservadas.Length; i++)
+                {
+                    cambio.BuscarStock(reservadas[i].ProductoId, out StockLocal? stock);
+                    cambio.ModificarStock(reservadas[i].ProductoId, stock!.Existencia, stock.Reservada - reservadas[i].Cantidad);
+                }
+                cambio.ActualizarLote(lote.ConEstado(EstadoReserva.Liberada));
+                return Resultado(tipo, pedidoId, EstadoReserva.Liberada, CodigosResultado.Ok, "Reserva liberada.");
+            case EstadoReserva.Confirmada:
+                LineaReserva[] confirmadas = lote.Lineas();
+                for (int i = 0; i < confirmadas.Length; i++)
+                {
+                    cambio.BuscarStock(confirmadas[i].ProductoId, out StockLocal? stock);
+                    if ((long)stock!.Existencia + confirmadas[i].Cantidad > int.MaxValue)
+                    {
+                        return Resultado(tipo, pedidoId, EstadoReserva.Confirmada, CodigosResultado.EstadoIncompatible,
+                            $"No se puede devolver '{confirmadas[i].ProductoId}': la existencia excedería el máximo.");
+                    }
+                    cambio.ModificarStock(confirmadas[i].ProductoId, stock.Existencia + confirmadas[i].Cantidad, stock.Reservada);
+                }
+                cambio.ActualizarLote(lote.ConEstado(EstadoReserva.Devuelta));
+                return Resultado(tipo, pedidoId, EstadoReserva.Devuelta, CodigosResultado.Ok, "Confirmación devuelta a la existencia.");
+            case EstadoReserva.Rechazada:
+                cambio.ActualizarLote(lote.ConEstado(EstadoReserva.Liberada));
+                return Resultado(tipo, pedidoId, EstadoReserva.Liberada, CodigosResultado.Ok, "Lote rechazado cerrado como liberado.");
+            case EstadoReserva.Liberada:
+                return Resultado(tipo, pedidoId, EstadoReserva.Liberada, CodigosResultado.Ok, "El lote ya estaba liberado.");
+            default:
+                return Resultado(tipo, pedidoId, EstadoReserva.Devuelta, CodigosResultado.Ok, "El lote ya estaba devuelto.");
         }
     }
 }

@@ -9,7 +9,7 @@ using ConviTEC.Inventario.Dominio;
 namespace ConviTEC.Inventario.Mensajeria;
 
 /// Cliente de inventario para Pedidos (Integrante 2): arma y envía <c>stock.reservar</c>, <c>stock.confirmar</c> y
-/// <c>stock.liberar</c> a la cola <c>inventario.&lt;proveedora&gt;</c> y lee el <c>stock.resultado</c> que vuelve por
+/// <c>stock.liberar</c> y <c>stock.revertir</c> a la cola <c>inventario.&lt;proveedora&gt;</c> y lee el <c>stock.resultado</c> que vuelve por
 /// <c>pedidos.&lt;coordinadora&gt;</c>.
 ///
 /// Los métodos <c>Crear*</c> reciben el <c>mensajeId</c>: Pedidos lo genera, guarda la intención con ese ID y, ante
@@ -62,6 +62,10 @@ public sealed class ClienteInventario
     public Sobre CrearLiberar(string mensajeId, string proveedoraSedeId, string pedidoId) =>
         CrearDecision(TiposComandoStock.Liberar, mensajeId, proveedoraSedeId, pedidoId);
 
+    /// Compensación de cualquier efecto del pedido en la proveedora (ver <see cref="TiposComandoStock.Revertir"/>).
+    public Sobre CrearRevertir(string mensajeId, string proveedoraSedeId, string pedidoId) =>
+        CrearDecision(TiposComandoStock.Revertir, mensajeId, proveedoraSedeId, pedidoId);
+
     /// Publica el comando en la cola de inventario de su destino. Lanza <see cref="EnvioFallidoException"/> si el
     /// broker no lo confirma o no hay cola; el llamador reenvía el mismo sobre.
     public Task EnviarAsync(Sobre comando, CancellationToken cancelacion = default)
@@ -113,5 +117,6 @@ public sealed class ClienteInventario
     private static bool EsComandoDeStock(string tipo) =>
         string.Equals(tipo, TiposComandoStock.Reservar, StringComparison.Ordinal)
         || string.Equals(tipo, TiposComandoStock.Confirmar, StringComparison.Ordinal)
-        || string.Equals(tipo, TiposComandoStock.Liberar, StringComparison.Ordinal);
+        || string.Equals(tipo, TiposComandoStock.Liberar, StringComparison.Ordinal)
+        || string.Equals(tipo, TiposComandoStock.Revertir, StringComparison.Ordinal);
 }

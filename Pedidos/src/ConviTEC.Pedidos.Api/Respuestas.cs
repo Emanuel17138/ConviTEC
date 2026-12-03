@@ -11,6 +11,8 @@ public sealed record LineaRespuesta(string ProductoId, string Nombre, int Cantid
 
 public sealed record AsignacionRespuesta(string SedeId, string ProductoId, int Cantidad);
 
+public sealed record ConciliacionRespuesta(string SedeId, string Fase);
+
 /// Pedido tal como lo lee la web: sedeId, estado en texto, motivo, creadoEn, total, líneas con precios históricos y
 /// las sedes que abastecen cada producto.
 public sealed record PedidoRespuesta(
@@ -24,6 +26,7 @@ public sealed record PedidoRespuesta(
     long TotalCentimos,
     LineaRespuesta[] Lineas,
     AsignacionRespuesta[] Asignaciones,
+    ConciliacionRespuesta[] Conciliacion,
     string? RecorridoId,
     DateTimeOffset? EntregadoEn,
     int? MinutosTraslado,
@@ -41,12 +44,17 @@ public sealed record PedidoRespuesta(
         {
             asignaciones[i] = new AsignacionRespuesta(p.Asignaciones[i].SedeId, p.Asignaciones[i].ProductoId, p.Asignaciones[i].Cantidad);
         }
+        ConciliacionRespuesta[] conciliacion = new ConciliacionRespuesta[p.Progreso.Length];
+        for (int i = 0; i < conciliacion.Length; i++)
+        {
+            conciliacion[i] = new ConciliacionRespuesta(p.Progreso[i].SedeId, p.Progreso[i].Fase.ToString());
+        }
         bool entregado = p.Estado == EstadoPedido.Entregado;
         return new PedidoRespuesta(
             p.PedidoId, p.SolicitudId, p.SedeOrigenId, TextoEstado.De(p.Estado),
             p.MotivoCodigo.Length == 0 && p.Estado != EstadoPedido.Cancelado && p.Estado != EstadoPedido.RequiereRevision
                 ? null : new MotivoRespuesta(p.MotivoCodigo, p.MensajeEstado),
-            p.DestinoId, p.FechaCreacion, p.CalcularTotalCentimos(), lineas, asignaciones,
+            p.DestinoId, p.FechaCreacion, p.CalcularTotalCentimos(), lineas, asignaciones, conciliacion,
             p.RecorridoId.Length == 0 ? null : p.RecorridoId, p.EntregadoEn, entregado ? p.MinutosTraslado : null, p.VentaEnviada);
     }
 }

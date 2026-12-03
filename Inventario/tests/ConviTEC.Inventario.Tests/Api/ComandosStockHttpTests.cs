@@ -138,6 +138,25 @@ public class ComandosStockHttpTests
     }
 
     [Fact]
+    public async Task Revertir_DevuelveUnaConfirmacionYRepetirloNoDevuelveDeMas()
+    {
+        await using Sede sede = await ArrancarAsync();
+        await LeerResultadoAsync(await EnviarAsync(sede.Cliente, CodificadorSobre.Codificar(Reservar("m-1", "p-1", 5))));
+        await LeerResultadoAsync(await EnviarAsync(sede.Cliente, CodificadorSobre.Codificar(Decision("stock.confirmar", "m-2", "p-1"))));
+
+        ResultadoStock primero = await LeerResultadoAsync(
+            await EnviarAsync(sede.Cliente, CodificadorSobre.Codificar(Decision("stock.revertir", "m-3", "p-1"))));
+        ResultadoStock segundo = await LeerResultadoAsync(
+            await EnviarAsync(sede.Cliente, CodificadorSobre.Codificar(Decision("stock.revertir", "m-4", "p-1"))));
+
+        Assert.Equal(EstadoReserva.Devuelta, primero.EstadoReserva);
+        Assert.Equal(EstadoReserva.Devuelta, segundo.EstadoReserva);
+        Assert.True(sede.Inventario.BuscarStock("CAF", out StockLocal? stock));
+        Assert.Equal(5, stock.Existencia);
+        Assert.Equal(0, stock.Reservada);
+    }
+
+    [Fact]
     public async Task StockInsuficiente_SeInformaEnElResultadoSinFallarElHttp()
     {
         await using Sede sede = await ArrancarAsync();

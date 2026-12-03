@@ -88,6 +88,12 @@ public sealed class ClienteStockPedidosRabbit : IClienteStockPedidos, IAsyncDisp
         return EjecutarAsync(_cliente.CrearLiberar(id, proveedora, pedidoId), ct);
     }
 
+    public Task<ResultadoStock> RevertirAsync(string pedidoId, string proveedora, CancellationToken ct = default)
+    {
+        string id = ClienteInventario.NuevoMensajeId();
+        return EjecutarAsync(_cliente.CrearRevertir(id, proveedora, pedidoId), ct);
+    }
+
     private async Task<ResultadoStock> EjecutarAsync(Sobre comando, CancellationToken ct)
     {
         Espera espera = new Espera { CorrelacionId = comando.MensajeId };

@@ -270,7 +270,8 @@ public static class ServidorPedidos
     }
 }
 
-/// Tareas de fondo: recupera lo que quedó a medias al reiniciar y reenvía a Ventas las entregas sin confirmar.
+/// Tareas de fondo: recupera lo que quedó a medias al reiniciar, reintenta las cancelaciones que esperan a una sede y
+/// reenvía a Ventas las entregas sin confirmar.
 public sealed class TareasPedidos : BackgroundService
 {
     private readonly ServicioPedidos _servicio;
@@ -293,6 +294,11 @@ public sealed class TareasPedidos : BackgroundService
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
                     _log.LogWarning("No se pudo reenviar ventas pendientes: {Motivo}", e.Message);
+                }
+                try { await _servicio.ReintentarCancelacionesAsync(detencion); }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    _log.LogWarning("No se pudo conciliar cancelaciones pendientes: {Motivo}", e.Message);
                 }
                 await Task.Delay(TimeSpan.FromSeconds(3), detencion);
             }

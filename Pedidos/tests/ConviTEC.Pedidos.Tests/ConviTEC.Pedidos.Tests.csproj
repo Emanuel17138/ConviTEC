@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ConviTEC.Pedidos\ConviTEC.Pedidos.csproj" />
     <ProjectReference Include="..\..\src\ConviTEC.Pedidos.Api\ConviTEC.Pedidos.Api.csproj" />
+    <ProjectReference Include="..\..\..\Inventario\src\ConviTEC.Inventario.Api\ConviTEC.Inventario.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>

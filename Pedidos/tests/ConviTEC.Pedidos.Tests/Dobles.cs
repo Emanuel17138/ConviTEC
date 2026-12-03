@@ -79,6 +79,8 @@ internal sealed class StockFalso : IClienteStockPedidos
     public readonly HashSet<string> SinRespuestaAlReservar = new HashSet<string>();
     public readonly HashSet<string> RechazaConfirmar = new HashSet<string>();
     public readonly HashSet<string> FallaLiberar = new HashSet<string>();
+    public readonly HashSet<string> FallaRevertir = new HashSet<string>();
+    public readonly HashSet<string> RechazaRevertir = new HashSet<string>();
 
     private static ResultadoStock Resultado(string pedido, string operacion, EstadoReserva estado, string codigo = "OK", string mensaje = "ok") =>
         new ResultadoStock(pedido, operacion, estado, codigo, mensaje);
@@ -105,6 +107,15 @@ internal sealed class StockFalso : IClienteStockPedidos
         Llamadas.Add("liberar:" + proveedora + ":" + pedidoId);
         if (FallaLiberar.Contains(proveedora)) throw new InvalidOperationException("Sin respuesta (simulado).");
         return Task.FromResult(Resultado(pedidoId, "liberar", EstadoReserva.Liberada));
+    }
+
+    public Task<ResultadoStock> RevertirAsync(string pedidoId, string proveedora, CancellationToken ct = default)
+    {
+        Llamadas.Add("revertir:" + proveedora + ":" + pedidoId);
+        if (FallaRevertir.Contains(proveedora)) throw new InvalidOperationException("Sin respuesta (simulado).");
+        if (RechazaRevertir.Contains(proveedora))
+            return Task.FromResult(Resultado(pedidoId, "revertir", EstadoReserva.Confirmada, CodigosResultado.EstadoIncompatible, "No se puede revertir."));
+        return Task.FromResult(Resultado(pedidoId, "revertir", EstadoReserva.Liberada));
     }
 
     public int Contar(string operacion)

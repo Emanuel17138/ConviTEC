@@ -50,12 +50,12 @@ public class ManejadorComandosStockTests
     }
 
     [Fact]
-    public void Tipos_SonLosTresComandosDeStock()
+    public void Tipos_SonLosComandosDeStock()
     {
         (_, ManejadorComandosStock manejador, DirectorioTemporal dir) = Crear();
         using (dir)
         {
-            Assert.Equal(new[] { "stock.reservar", "stock.confirmar", "stock.liberar" }, manejador.Tipos);
+            Assert.Equal(new[] { "stock.reservar", "stock.confirmar", "stock.liberar", "stock.revertir" }, manejador.Tipos);
         }
     }
 

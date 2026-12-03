@@ -11,19 +11,18 @@ namespace ConviTEC.Pedidos;
 /// llamar a otro módulo, de modo que un reinicio pueda recuperar lo que quedó a medias.
 public sealed class ServicioPedidos
 {
+    /// Lo que hay que pedirle a una sede proveedora. La fase en que va la operación no se guarda aquí sino en
+    /// <see cref="Pedido.Progreso"/>, que es lo que se persiste.
     private sealed class GrupoProveedor
     {
         public string SedeId = string.Empty;
         public LineaReserva[] Lineas = Array.Empty<LineaReserva>();
-
-        /// La reserva se confirmó con un resultado OK.
-        public bool Reservada;
-
-        /// No se sabe si la reserva quedó hecha (se perdió la respuesta): se libera por seguridad.
-        public bool Incierta;
-
-        public bool Confirmada;
     }
+
+    // Pedidos cuyo trámite (reservar, confirmar o conciliar) está corriendo ahora en este proceso: evita que la tarea
+    // de reintento y la petición original repitan al mismo tiempo las mismas órdenes.
+    private readonly object _candadoTramites = new object();
+    private string[] _enTramite = Array.Empty<string>();
 
     private readonly string _sede;
     private readonly IRepositorioPedidos _repo;
@@ -65,9 +64,30 @@ public sealed class ServicioPedidos
                     + cargados[i].SedeOrigenId + "', no de '" + _sede + "'.");
             }
         }
+        for (int i = 0; i < cargados.Length; i++) NormalizarProgreso(cargados[i]);
         await _datos.WaitAsync(ct);
         try { _pedidos = cargados; }
         finally { _datos.Release(); }
+    }
+
+    /// Los pedidos guardados antes de existir el progreso por sede lo traen vacío: se deduce de su estado. Un pedido a
+    /// medio reservar o cancelar se trata como «comando enviado, resultado desconocido» (lo que se revierte es seguro)
+    /// y uno a medio confirmar como «reservado» (confirmar otra vez es idempotente).
+    private static void NormalizarProgreso(Pedido pedido)
+    {
+        if (pedido.Progreso.Length > 0 || pedido.Asignaciones.Length == 0) return;
+        GrupoProveedor[] grupos = Agrupar(pedido);
+        ProgresoSede[] progreso = new ProgresoSede[grupos.Length];
+        FaseSede fase = pedido.Estado switch
+        {
+            EstadoPedido.Reservando => FaseSede.ReservaEnviada,
+            EstadoPedido.Cancelando => FaseSede.ReservaEnviada,
+            EstadoPedido.Confirmando => FaseSede.Reservada,
+            EstadoPedido.Cancelado => FaseSede.Conciliada,
+            _ => FaseSede.Confirmada
+        };
+        for (int i = 0; i < grupos.Length; i++) progreso[i] = new ProgresoSede { SedeId = grupos[i].SedeId, Fase = fase };
+        pedido.Progreso = progreso;
     }
 
     // ───────────────────────────── Crear el pedido ─────────────────────────────
@@ -117,6 +137,7 @@ public sealed class ServicioPedidos
             }
         }
 
+        pedido.Progreso = ProgresoInicial(pedido);
         bool iniciaReservas = pedido.Estado == EstadoPedido.Reservando;
         Pedido? carrera = await AgregarAsync(pedido, solicitudId, destino, solicitadas, ct);
         if (carrera != null) return (carrera, true);
@@ -197,64 +218,147 @@ public sealed class ServicioPedidos
 
     // ─────────────────────────── Reservar, confirmar, cancelar ───────────────────────────
 
+    private static ProgresoSede[] ProgresoInicial(Pedido pedido)
+    {
+        GrupoProveedor[] grupos = Agrupar(pedido);
+        ProgresoSede[] progreso = new ProgresoSede[grupos.Length];
+        FaseSede fase = pedido.Estado == EstadoPedido.Cancelado ? FaseSede.Conciliada : FaseSede.Pendiente;
+        for (int i = 0; i < grupos.Length; i++) progreso[i] = new ProgresoSede { SedeId = grupos[i].SedeId, Fase = fase };
+        return progreso;
+    }
+
+    private bool IniciarTramite(string pedidoId)
+    {
+        lock (_candadoTramites)
+        {
+            for (int i = 0; i < _enTramite.Length; i++)
+            {
+                if (_enTramite[i] == pedidoId) return false;
+            }
+            string[] mayor = new string[_enTramite.Length + 1];
+            Array.Copy(_enTramite, mayor, _enTramite.Length);
+            mayor[mayor.Length - 1] = pedidoId;
+            _enTramite = mayor;
+            return true;
+        }
+    }
+
+    private void TerminarTramite(string pedidoId)
+    {
+        lock (_candadoTramites)
+        {
+            string[] menor = new string[_enTramite.Length];
+            int n = 0;
+            for (int i = 0; i < _enTramite.Length; i++)
+            {
+                if (_enTramite[i] != pedidoId) menor[n++] = _enTramite[i];
+            }
+            string[] ajustado = new string[n];
+            Array.Copy(menor, ajustado, n);
+            _enTramite = ajustado;
+        }
+    }
+
+    private static FaseSede FaseDe(Pedido pedido, string sede)
+    {
+        for (int i = 0; i < pedido.Progreso.Length; i++)
+        {
+            if (pedido.Progreso[i].SedeId == sede) return pedido.Progreso[i].Fase;
+        }
+        return FaseSede.Pendiente;
+    }
+
+    /// Guarda la fase de una sede (siempre antes de llamarla, o justo al conocer su respuesta).
+    private Task FijarFaseAsync(string pedidoId, string sede, FaseSede fase, CancellationToken ct) =>
+        CambiarAsync(pedidoId, p =>
+        {
+            for (int i = 0; i < p.Progreso.Length; i++)
+            {
+                if (p.Progreso[i].SedeId != sede) continue;
+                if (p.Progreso[i].Fase == fase) return false;
+                p.Progreso[i].Fase = fase;
+                return true;
+            }
+            return false;
+        }, ct);
+
     private async Task EjecutarReservasAsync(string pedidoId, CancellationToken ct)
+    {
+        if (!IniciarTramite(pedidoId)) return;
+        try
+        {
+            Pedido pedido = await ObtenerAsync(pedidoId, ct);
+            GrupoProveedor[] grupos = Agrupar(pedido);
+
+            for (int i = 0; i < grupos.Length; i++)
+            {
+                if (FaseDe(pedido, grupos[i].SedeId) >= FaseSede.Reservada) continue;
+
+                // Se anota que el comando va a salir: si el proceso cae ahora, la recuperación sabe que esa sede
+                // pudo haber reservado.
+                await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.ReservaEnviada, ct);
+                ResultadoStock? r = await IntentarAsync(() => _stock.ReservarAsync(pedidoId, grupos[i].SedeId, grupos[i].Lineas, ct));
+                if (r != null && Aceptado(r, EstadoReserva.Reservada))
+                {
+                    await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.Reservada, ct);
+                    continue;
+                }
+
+                string codigo = r == null ? CodigosMotivo.InventarioNoDisponible
+                    : r.Codigo == CodigosResultado.StockInsuficiente ? CodigosMotivo.StockInsuficiente
+                    : CodigosMotivo.ReservaRechazada;
+                string motivo = r == null
+                    ? "La sede " + grupos[i].SedeId + " no respondió a la reserva."
+                    : "La sede " + grupos[i].SedeId + " rechazó la reserva: " + r.Mensaje;
+                // Un rechazo real no retuvo nada en esa sede. Sin respuesta, la reserva pudo quedar hecha y la fase
+                // sigue en ReservaEnviada para que la cancelación la revierta.
+                if (r != null) await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.Conciliada, ct);
+                await CancelarInternoAsync(pedidoId, codigo, motivo, ct);
+                return;
+            }
+
+            await CambiarAsync(pedidoId, p =>
+            {
+                p.Estado = EstadoPedido.Confirmando;
+                p.MensajeEstado = "Confirmando el stock reservado.";
+            }, ct);
+            await ConfirmarInternoAsync(pedidoId, ct);
+        }
+        finally { TerminarTramite(pedidoId); }
+    }
+
+    private async Task ConfirmarInternoAsync(string pedidoId, CancellationToken ct)
     {
         Pedido pedido = await ObtenerAsync(pedidoId, ct);
         GrupoProveedor[] grupos = Agrupar(pedido);
 
         for (int i = 0; i < grupos.Length; i++)
         {
-            ResultadoStock? r = await IntentarAsync(() => _stock.ReservarAsync(pedidoId, grupos[i].SedeId, grupos[i].Lineas, ct));
-            if (r != null && Aceptado(r, EstadoReserva.Reservada))
-            {
-                grupos[i].Reservada = true;
-                continue;
-            }
+            if (FaseDe(pedido, grupos[i].SedeId) == FaseSede.Confirmada) continue;
 
-            string codigo = r == null ? CodigosMotivo.InventarioNoDisponible
-                : r.Codigo == CodigosResultado.StockInsuficiente ? CodigosMotivo.StockInsuficiente
-                : CodigosMotivo.ReservaRechazada;
-            string motivo = r == null
-                ? "La sede " + grupos[i].SedeId + " no respondió a la reserva."
-                : "La sede " + grupos[i].SedeId + " rechazó la reserva: " + r.Mensaje;
-            // Si no hubo respuesta, la reserva pudo quedar hecha: se libera igual.
-            grupos[i].Incierta = r == null;
-            await CancelarAsync(pedidoId, grupos, codigo, motivo, ct);
-            return;
-        }
-
-        await CambiarAsync(pedidoId, p =>
-        {
-            p.Estado = EstadoPedido.Confirmando;
-            p.MensajeEstado = "Confirmando el stock reservado.";
-        }, ct);
-        await ConfirmarGruposAsync(pedidoId, grupos, ct);
-    }
-
-    private async Task ConfirmarGruposAsync(string pedidoId, GrupoProveedor[] grupos, CancellationToken ct)
-    {
-        for (int i = 0; i < grupos.Length; i++)
-        {
+            await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.ConfirmacionEnviada, ct);
             ResultadoStock? r = await IntentarAsync(() => _stock.ConfirmarAsync(pedidoId, grupos[i].SedeId, ct));
             if (r != null && Aceptado(r, EstadoReserva.Confirmada))
             {
-                grupos[i].Confirmada = true;
+                await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.Confirmada, ct);
                 continue;
             }
 
-            // El contrato de stock no permite deshacer una confirmación ya aplicada: se liberan las que siguen
-            // reservadas y el pedido queda para conciliación manual. No se declara cancelado falsamente.
-            for (int j = i; j < grupos.Length; j++)
+            // Dos casos distintos:
+            //  - r != null: la sede respondió que NO confirmó. Su stock no se descontó, así que vuelve a «Reservada».
+            //  - r == null: no hubo respuesta. La sede pudo aplicar el descuento y perderse el acuse; la fase queda en
+            //    ConfirmacionEnviada y la cancelación la tratará como posiblemente descontada.
+            string motivo;
+            if (r != null)
             {
-                if (!grupos[j].Confirmada) await IntentarLiberarAsync(pedidoId, grupos[j].SedeId, ct);
+                await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.Reservada, ct);
+                motivo = "La sede " + grupos[i].SedeId + " rechazó la confirmación: " + r.Mensaje;
             }
-            await CambiarAsync(pedidoId, p =>
+            else
             {
-                p.Estado = EstadoPedido.RequiereRevision;
-                p.MotivoCodigo = CodigosMotivo.ConfirmacionParcial;
-                p.MensajeEstado = "Falló la confirmación en " + grupos[i].SedeId
-                    + ". Se requiere conciliación: puede existir descuento parcial de stock.";
-            }, ct);
+                motivo = "La sede " + grupos[i].SedeId + " no respondió a la confirmación: pudo descontar el stock.";
+            }
+            await CancelarInternoAsync(pedidoId, CodigosMotivo.ConfirmacionFallida, motivo, ct);
             return;
         }
 
@@ -266,43 +370,96 @@ public sealed class ServicioPedidos
         }, ct);
     }
 
-    private async Task CancelarAsync(
-        string pedidoId, GrupoProveedor[] grupos, string codigo, string motivo, CancellationToken ct)
+    /// Cancelación completa: anota el motivo, deja el pedido en CANCELANDO y revierte en cada sede lo que haya hecho
+    /// (reserva o descuento ya confirmado). Solo pasa a CANCELADO cuando todas las sedes acusaron la reversión.
+    private async Task CancelarInternoAsync(string pedidoId, string codigo, string motivo, CancellationToken ct)
     {
         await CambiarAsync(pedidoId, p =>
         {
+            // Si ya estaba cancelándose (reintento), se conserva el motivo original.
+            if (p.Estado == EstadoPedido.Cancelando) return false;
             p.Estado = EstadoPedido.Cancelando;
             p.MotivoCodigo = codigo;
             p.MensajeEstado = motivo;
+            return true;
         }, ct);
+        await ConciliarAsync(pedidoId, ct);
+    }
 
-        bool completa = true;
+    /// Repetible y reanudable: solo pide la reversión a las sedes cuya fase no es todavía «Conciliada», y anota cada
+    /// una al recibir su acuse. La reversión es idempotente en Inventario, de modo que repetirla tras una respuesta
+    /// perdida, un reinicio o un reintento nunca devuelve el stock dos veces.
+    private async Task ConciliarAsync(string pedidoId, CancellationToken ct)
+    {
+        Pedido pedido = await ObtenerAsync(pedidoId, ct);
+        if (pedido.Estado != EstadoPedido.Cancelando) return;
+        GrupoProveedor[] grupos = Agrupar(pedido);
+
+        string pendientes = string.Empty;
+        string rechazadas = string.Empty;
         for (int i = 0; i < grupos.Length; i++)
         {
-            if ((grupos[i].Reservada || grupos[i].Incierta) && !grupos[i].Confirmada)
+            FaseSede fase = FaseDe(pedido, grupos[i].SedeId);
+            if (fase == FaseSede.Conciliada) continue;
+            if (fase == FaseSede.Pendiente)
             {
-                if (!await IntentarLiberarAsync(pedidoId, grupos[i].SedeId, ct)) completa = false;
+                // Nunca se le envió nada: no hay nada que deshacer.
+                await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.Conciliada, ct);
+                continue;
+            }
+
+            ResultadoStock? r = await IntentarAsync(() => _stock.RevertirAsync(pedidoId, grupos[i].SedeId, ct));
+            if (r != null && RevertidoOk(r))
+            {
+                await FijarFaseAsync(pedidoId, grupos[i].SedeId, FaseSede.Conciliada, ct);
+            }
+            else if (r != null)
+            {
+                // La sede respondió con un código que no es éxito: reintentar no lo arregla.
+                rechazadas += (rechazadas.Length > 0 ? ", " : "") + grupos[i].SedeId;
+            }
+            else
+            {
+                pendientes += (pendientes.Length > 0 ? ", " : "") + grupos[i].SedeId;
             }
         }
 
         await CambiarAsync(pedidoId, p =>
         {
-            if (completa)
-            {
-                p.Estado = EstadoPedido.Cancelado;
-                p.MensajeEstado = motivo + " Se liberaron las reservas.";
-            }
-            else
+            if (rechazadas.Length > 0)
             {
                 p.Estado = EstadoPedido.RequiereRevision;
                 p.MotivoCodigo = CodigosMotivo.LiberacionIncompleta;
-                p.MensajeEstado = motivo + " Falló alguna liberación: requiere revisión.";
+                p.MensajeEstado = "La sede " + rechazadas + " rechazó revertir el pedido: requiere revisión. " + p.MensajeEstado;
+            }
+            else if (pendientes.Length > 0)
+            {
+                // Sigue CANCELANDO: la tarea de fondo lo reintenta hasta que la sede responda.
+                p.MensajeEstado = QuitarPendiente(p.MensajeEstado) + " Conciliación pendiente con " + pendientes + ": se reintenta.";
+            }
+            else
+            {
+                p.Estado = EstadoPedido.Cancelado;
+                p.MensajeEstado = QuitarPendiente(p.MensajeEstado) + " Los inventarios quedaron conciliados.";
             }
         }, ct);
     }
 
-    /// Al arrancar: lo que quedó RESERVANDO o CANCELANDO se cancela liberando todo (liberar un pedido sin reserva es
-    /// inocuo y bloquea una reserva tardía); lo que quedó CONFIRMANDO reintenta la confirmación, que es idempotente.
+    private const string MarcaPendiente = " Conciliación pendiente con ";
+
+    private static string QuitarPendiente(string mensaje)
+    {
+        int indice = mensaje.IndexOf(MarcaPendiente, StringComparison.Ordinal);
+        return indice < 0 ? mensaje : mensaje.Substring(0, indice);
+    }
+
+    private static bool RevertidoOk(ResultadoStock r) =>
+        r.Codigo == CodigosResultado.Ok
+        && (r.EstadoReserva == EstadoReserva.Liberada || r.EstadoReserva == EstadoReserva.Devuelta);
+
+    /// Al arrancar: lo que quedó RESERVANDO o CANCELANDO se cancela revirtiendo lo que corresponda (la reversión de un
+    /// pedido sin rastro es inocua y bloquea una reserva tardía); lo que quedó CONFIRMANDO retoma la confirmación donde
+    /// iba (confirmar es idempotente) y, si falla, cancela y revierte también lo ya confirmado.
     public async Task RecuperarAsync(CancellationToken ct = default)
     {
         Pedido[] copia = await ObtenerHistorialAsync(ct);
@@ -310,20 +467,53 @@ public sealed class ServicioPedidos
         {
             EstadoPedido estado = copia[i].Estado;
             if (estado != EstadoPedido.Reservando && estado != EstadoPedido.Cancelando && estado != EstadoPedido.Confirmando) continue;
-
-            GrupoProveedor[] grupos = Agrupar(copia[i]);
-            for (int j = 0; j < grupos.Length; j++) grupos[j].Incierta = true;
-
-            if (estado == EstadoPedido.Confirmando)
+            if (!IniciarTramite(copia[i].PedidoId)) continue;
+            try
             {
-                await ConfirmarGruposAsync(copia[i].PedidoId, grupos, ct);
+                if (estado == EstadoPedido.Confirmando)
+                {
+                    await ConfirmarInternoAsync(copia[i].PedidoId, ct);
+                }
+                else if (estado == EstadoPedido.Cancelando)
+                {
+                    if (copia[i].MotivoCodigo.Length == 0)
+                    {
+                        await CambiarAsync(copia[i].PedidoId, p =>
+                        {
+                            p.MotivoCodigo = CodigosMotivo.InterrumpidoAlReiniciar;
+                            p.MensajeEstado = "El pedido se interrumpió al reiniciar el servicio.";
+                        }, ct);
+                    }
+                    await ConciliarAsync(copia[i].PedidoId, ct);
+                }
+                else
+                {
+                    await CancelarInternoAsync(copia[i].PedidoId, CodigosMotivo.InterrumpidoAlReiniciar,
+                        "El pedido se interrumpió al reiniciar el servicio.", ct);
+                }
             }
-            else
-            {
-                await CancelarAsync(copia[i].PedidoId, grupos, CodigosMotivo.InterrumpidoAlReiniciar,
-                    "El pedido se interrumpió al reiniciar el servicio.", ct);
-            }
+            finally { TerminarTramite(copia[i].PedidoId); }
         }
+    }
+
+    /// Reintenta la conciliación de los pedidos que siguen CANCELANDO porque alguna sede no respondió. Lo ejecuta la
+    /// tarea de fondo; no toca los pedidos cuyo trámite está corriendo en este momento.
+    public async Task<int> ReintentarCancelacionesAsync(CancellationToken ct = default)
+    {
+        Pedido[] copia = await ObtenerHistorialAsync(ct);
+        int intentados = 0;
+        for (int i = 0; i < copia.Length; i++)
+        {
+            if (copia[i].Estado != EstadoPedido.Cancelando) continue;
+            if (!IniciarTramite(copia[i].PedidoId)) continue;
+            try
+            {
+                await ConciliarAsync(copia[i].PedidoId, ct);
+                intentados++;
+            }
+            finally { TerminarTramite(copia[i].PedidoId); }
+        }
+        return intentados;
     }
 
     private static bool Aceptado(ResultadoStock r, EstadoReserva esperado) =>
@@ -333,12 +523,6 @@ public sealed class ServicioPedidos
     {
         try { return await operacion(); }
         catch (Exception) { return null; /* Sin respuesta válida: el llamador decide si el efecto es incierto. */ }
-    }
-
-    private async Task<bool> IntentarLiberarAsync(string pedidoId, string sede, CancellationToken ct)
-    {
-        ResultadoStock? r = await IntentarAsync(() => _stock.LiberarAsync(pedidoId, sede, ct));
-        return r != null && Aceptado(r, EstadoReserva.Liberada);
     }
 
     // ───────────────────────────── Consultas ─────────────────────────────
@@ -723,6 +907,16 @@ public sealed class ServicioPedidos
         return copia;
     }
 
+    private static ProgresoSede[] CopiarProgreso(ProgresoSede[] origen)
+    {
+        ProgresoSede[] copia = new ProgresoSede[origen.Length];
+        for (int i = 0; i < origen.Length; i++)
+        {
+            copia[i] = new ProgresoSede { SedeId = origen[i].SedeId, Fase = origen[i].Fase };
+        }
+        return copia;
+    }
+
     private static Pedido Copiar(Pedido o) => new Pedido
     {
         PedidoId = o.PedidoId,
@@ -735,6 +929,7 @@ public sealed class ServicioPedidos
         MensajeEstado = o.MensajeEstado,
         Lineas = CopiarLineas(o.Lineas),
         Asignaciones = CopiarAsignaciones(o.Asignaciones),
+        Progreso = CopiarProgreso(o.Progreso),
         RecorridoId = o.RecorridoId,
         EntregadoEn = o.EntregadoEn,
         MinutosTraslado = o.MinutosTraslado,

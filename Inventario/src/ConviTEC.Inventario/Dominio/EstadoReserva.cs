@@ -11,6 +11,9 @@ public enum EstadoReserva
     Liberada,
     Rechazada,
     Inexistente,
+
+    /// Una confirmación ya descontada que se devolvió con <c>stock.revertir</c>. Estado final.
+    Devuelta,
 }
 
 /// Texto del contrato v1 (MAYÚSCULAS) de cada estado.
@@ -23,6 +26,7 @@ public static class TextoEstadoReserva
         EstadoReserva.Liberada => "LIBERADA",
         EstadoReserva.Rechazada => "RECHAZADA",
         EstadoReserva.Inexistente => "INEXISTENTE",
+        EstadoReserva.Devuelta => "DEVUELTA",
         _ => throw new System.ArgumentOutOfRangeException(nameof(estado), estado, "Estado de reserva desconocido."),
     };
 
@@ -36,6 +40,7 @@ public static class TextoEstadoReserva
             case "LIBERADA": estado = EstadoReserva.Liberada; return true;
             case "RECHAZADA": estado = EstadoReserva.Rechazada; return true;
             case "INEXISTENTE": estado = EstadoReserva.Inexistente; return true;
+            case "DEVUELTA": estado = EstadoReserva.Devuelta; return true;
             default: estado = null; return false;
         }
     }

@@ -22,9 +22,9 @@ public sealed class LoteReserva
         {
             throw new ArgumentException("INEXISTENTE no es un estado guardable de un lote.", nameof(estado));
         }
-        if ((estado == EstadoReserva.Reservada || estado == EstadoReserva.Confirmada) && lineas.Length == 0)
+        if ((estado == EstadoReserva.Reservada || estado == EstadoReserva.Confirmada || estado == EstadoReserva.Devuelta) && lineas.Length == 0)
         {
-            throw new ArgumentException("Un lote RESERVADA o CONFIRMADA necesita al menos una línea.", nameof(lineas));
+            throw new ArgumentException("Un lote RESERVADA, CONFIRMADA o DEVUELTA necesita al menos una línea.", nameof(lineas));
         }
 
         LineaReserva[] copia = new LineaReserva[lineas.Length];

@@ -2,7 +2,7 @@ using System;
 
 namespace ConviTEC.Inventario.Negocio;
 
-/// Comando <c>stock.confirmar</c> o <c>stock.liberar</c> ya sacado del sobre: cuerpo <c>{pedidoId}</c>.
+/// Comando <c>stock.confirmar</c>, <c>stock.liberar</c> o <c>stock.revertir</c> ya sacado del sobre: cuerpo <c>{pedidoId}</c>.
 public sealed class SolicitudDecision
 {
     public string MensajeId { get; }

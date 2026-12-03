@@ -40,6 +40,9 @@ public static class CodigosMotivo
     public const string DestinoInalcanzable = "DESTINO_INALCANZABLE";
     public const string RutasNoDisponible = "RUTAS_NO_DISPONIBLE";
     public const string ConfirmacionParcial = "CONFIRMACION_PARCIAL";
+
+    /// Una sede rechazó la confirmación o no respondió: el pedido se cancela y se revierte lo que otras sedes ya descontaron.
+    public const string ConfirmacionFallida = "CONFIRMACION_FALLIDA";
     public const string LiberacionIncompleta = "LIBERACION_INCOMPLETA";
     public const string InterrumpidoAlReiniciar = "INTERRUMPIDO_AL_REINICIAR";
 }
@@ -58,6 +61,37 @@ public sealed class LineaPedido
     public string Nombre { get; set; } = string.Empty;
     public int Cantidad { get; set; }
     public long PrecioUnitarioCentimos { get; set; }
+}
+
+/// Lo que Pedidos sabe del stock de un pedido en una sede proveedora. Se guarda con el pedido, siempre ANTES de
+/// llamar a la sede, para que un reinicio sepa dónde quedó la operación. Los valores avanzan en este orden; los
+/// que terminan en «Enviada» significan «el comando salió y no se conoce el resultado».
+public enum FaseSede
+{
+    /// Todavía no se le envió nada: no hay nada que deshacer.
+    Pendiente,
+
+    /// Se envió la reserva y no hay respuesta: pudo quedar hecha.
+    ReservaEnviada,
+
+    /// La sede respondió que reservó.
+    Reservada,
+
+    /// Se envió la confirmación y no hay respuesta: la sede pudo descontar el stock.
+    ConfirmacionEnviada,
+
+    /// La sede respondió que confirmó (el stock está descontado).
+    Confirmada,
+
+    /// El inventario de la sede quedó conciliado: la sede acusó que el pedido no tiene efecto en su stock
+    /// (liberado o devuelto). Estado final de la cancelación.
+    Conciliada
+}
+
+public sealed class ProgresoSede
+{
+    public string SedeId { get; set; } = string.Empty;
+    public FaseSede Fase { get; set; }
 }
 
 /// Parte de una línea que abastece una sede proveedora (puede ser la propia). Una línea puede repartirse entre varias.
@@ -84,6 +118,10 @@ public sealed class Pedido
     public string MensajeEstado { get; set; } = string.Empty;
     public LineaPedido[] Lineas { get; set; } = Array.Empty<LineaPedido>();
     public AsignacionPedido[] Asignaciones { get; set; } = Array.Empty<AsignacionPedido>();
+
+    /// Progreso del stock en cada sede proveedora (una entrada por sede). Los archivos anteriores a este campo
+    /// lo traen vacío y <see cref="ServicioPedidos"/> lo reconstruye al iniciar.
+    public ProgresoSede[] Progreso { get; set; } = Array.Empty<ProgresoSede>();
 
     // Datos de la entrega, que llena Rutas al confirmarla.
     public string RecorridoId { get; set; } = string.Empty;

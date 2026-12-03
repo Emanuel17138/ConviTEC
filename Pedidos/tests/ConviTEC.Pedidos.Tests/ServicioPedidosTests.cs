@@ -174,7 +174,7 @@ public class ServicioPedidosTests
     // ───────────── Cancelaciones y fallos de stock ─────────────
 
     [Fact]
-    public async Task SiUnaSedeRechazaLaReserva_SeLiberanLasQueYaSeHicieron()
+    public async Task SiUnaSedeRechazaLaReserva_SeRevierteLaQueYaSeHizoYNoLaRechazada()
     {
         Entorno e = new Entorno();
         e.Stock.RechazaReserva.Add("SEDE_LIB");
@@ -183,13 +183,13 @@ public class ServicioPedidosTests
 
         Assert.Equal(EstadoPedido.Cancelado, p.Estado);
         Assert.Equal(CodigosMotivo.StockInsuficiente, p.MotivoCodigo);
-        Assert.Contains("liberar:" + Entorno.Sede + ":" + p.PedidoId, e.Stock.Llamadas);
-        Assert.DoesNotContain("liberar:SEDE_LIB:" + p.PedidoId, e.Stock.Llamadas);
+        Assert.Contains("revertir:" + Entorno.Sede + ":" + p.PedidoId, e.Stock.Llamadas);
+        Assert.DoesNotContain("revertir:SEDE_LIB:" + p.PedidoId, e.Stock.Llamadas);
         Assert.Equal(0, e.Stock.Contar("confirmar"));
     }
 
     [Fact]
-    public async Task SiSePierdeLaRespuestaDeUnaReserva_SeLiberaTambienEsaSedePorSeguridad()
+    public async Task SiSePierdeLaRespuestaDeUnaReserva_SeRevierteTambienEsaSedePorSeguridad()
     {
         Entorno e = new Entorno();
         e.Stock.SinRespuestaAlReservar.Add("SEDE_LIB");
@@ -198,16 +198,38 @@ public class ServicioPedidosTests
 
         Assert.Equal(EstadoPedido.Cancelado, p.Estado);
         Assert.Equal(CodigosMotivo.InventarioNoDisponible, p.MotivoCodigo);
-        Assert.Contains("liberar:SEDE_LIB:" + p.PedidoId, e.Stock.Llamadas);
-        Assert.Contains("liberar:" + Entorno.Sede + ":" + p.PedidoId, e.Stock.Llamadas);
+        Assert.Contains("revertir:SEDE_LIB:" + p.PedidoId, e.Stock.Llamadas);
+        Assert.Contains("revertir:" + Entorno.Sede + ":" + p.PedidoId, e.Stock.Llamadas);
     }
 
     [Fact]
-    public async Task SiFallaUnaLiberacion_ElPedidoQuedaEnRevisionYNoCancelado()
+    public async Task SiUnaSedeNoRespondeLaReversion_ElPedidoSigueCancelandoYNoSeDaPorCancelado()
     {
         Entorno e = new Entorno();
         e.Stock.RechazaReserva.Add("SEDE_LIB");
-        e.Stock.FallaLiberar.Add(Entorno.Sede);
+        e.Stock.FallaRevertir.Add(Entorno.Sede);
+
+        Pedido p = await e.CrearAsync(("CAF", 7));
+
+        Assert.Equal(EstadoPedido.Cancelando, p.Estado);
+        Assert.Equal(CodigosMotivo.StockInsuficiente, p.MotivoCodigo);
+        Assert.Contains("Conciliación pendiente", p.MensajeEstado);
+
+        // Cuando la sede vuelve, el reintento (tarea de fondo) concilia y recién entonces queda CANCELADO.
+        e.Stock.FallaRevertir.Clear();
+        await e.Servicio.ReintentarCancelacionesAsync();
+        Pedido final = await e.Servicio.ObtenerAsync(p.PedidoId);
+        Assert.Equal(EstadoPedido.Cancelado, final.Estado);
+        Assert.Equal(CodigosMotivo.StockInsuficiente, final.MotivoCodigo);
+        Assert.All(final.Progreso, g => Assert.Equal(FaseSede.Conciliada, g.Fase));
+    }
+
+    [Fact]
+    public async Task SiUnaSedeRechazaLaReversion_ElPedidoQuedaEnRevision()
+    {
+        Entorno e = new Entorno();
+        e.Stock.RechazaReserva.Add("SEDE_LIB");
+        e.Stock.RechazaRevertir.Add(Entorno.Sede);
 
         Pedido p = await e.CrearAsync(("CAF", 7));
 
@@ -216,16 +238,18 @@ public class ServicioPedidosTests
     }
 
     [Fact]
-    public async Task SiFallaUnaConfirmacion_ElPedidoQuedaEnRevisionPorPosibleDescuentoParcial()
+    public async Task SiFallaUnaConfirmacion_ElPedidoSeCancelaYSeRevierteTambienLoYaConfirmado()
     {
         Entorno e = new Entorno();
         e.Stock.RechazaConfirmar.Add("SEDE_LIB");
 
         Pedido p = await e.CrearAsync(("CAF", 7));
 
-        Assert.Equal(EstadoPedido.RequiereRevision, p.Estado);
-        Assert.Equal(CodigosMotivo.ConfirmacionParcial, p.MotivoCodigo);
-        Assert.Contains("liberar:SEDE_LIB:" + p.PedidoId, e.Stock.Llamadas);
+        Assert.Equal(EstadoPedido.Cancelado, p.Estado);
+        Assert.Equal(CodigosMotivo.ConfirmacionFallida, p.MotivoCodigo);
+        Assert.Contains("revertir:" + Entorno.Sede + ":" + p.PedidoId, e.Stock.Llamadas);
+        Assert.Contains("revertir:SEDE_LIB:" + p.PedidoId, e.Stock.Llamadas);
+        Assert.All(p.Progreso, g => Assert.Equal(FaseSede.Conciliada, g.Fase));
     }
 
     // ───────────── Consultas ─────────────
@@ -489,7 +513,7 @@ public class ServicioPedidosTests
     [Theory]
     [InlineData(EstadoPedido.Reservando)]
     [InlineData(EstadoPedido.Cancelando)]
-    public async Task AlReiniciar_UnPedidoQueQuedoReservandoOCancelando_SeCancelaLiberandoTodo(EstadoPedido estado)
+    public async Task AlReiniciar_UnPedidoQueQuedoReservandoOCancelando_SeCancelaRevirtiendoTodo(EstadoPedido estado)
     {
         Entorno e = new Entorno();
         Pedido interrumpido = Interrumpido(estado, (Entorno.Sede, 5), ("SEDE_LIB", 2));
@@ -502,7 +526,7 @@ public class ServicioPedidosTests
         Pedido p = await servicio.ObtenerAsync(interrumpido.PedidoId);
         Assert.Equal(EstadoPedido.Cancelado, p.Estado);
         Assert.Equal(CodigosMotivo.InterrumpidoAlReiniciar, p.MotivoCodigo);
-        Assert.Equal(2, e.Stock.Contar("liberar"));
+        Assert.Equal(2, e.Stock.Contar("revertir"));
     }
 
     [Fact]

@@ -41,6 +41,7 @@ try {
     Write-Host ('  sede ' + $sede.sedeId)
     $ventasAntes = @(Leer 'ventas').Count
     $ingresosAntes = [long](Leer 'estadisticas/ingresos').totalCentimos
+    $canceladosAntes = @(@(Leer 'pedidos') | Where-Object { $_.estado -eq 'CANCELADO' }).Count
     $limpia = ($ventasAntes -eq 0)
     $panAntes = [int](Existencia 'PAN'); $cafAntes = [int](Existencia 'CAF')
     Write-Host ('  existencias iniciales: PAN ' + $panAntes + ', CAF ' + $cafAntes + '; ventas previas: ' + $ventasAntes)
@@ -69,6 +70,7 @@ try {
     Comprobar 'acuse de entrega del pan' $e1.estado 'ENTREGADO'
     Comprobar 'pedido de pan ENTREGADO' (Leer ('pedidos/' + $pan.pedidoId)).estado 'ENTREGADO'
     Comprobar 'recorrido 1 finalizado' (Leer ('recorridos/' + $r1.recorridoId)).estado 'FINALIZADO'
+    Comprobar 'tiempo total del recorrido 1 (min)' (Leer ('recorridos/' + $r1.recorridoId)).minutosTotales 20
     Comprobar 'ventas tras entregar el pan' @(Leer 'ventas').Count ($ventasAntes + 1)
 
     # ---------- Cafe ----------
@@ -88,6 +90,7 @@ try {
     $e2 = Enviar ('recorridos/' + $r2.recorridoId + '/entregas') ('{"pedidoId":"' + $cafe.pedidoId + '"}')
     Comprobar 'acuse de entrega del cafe' $e2.estado 'ENTREGADO'
     Comprobar 'pedido de cafe ENTREGADO' (Leer ('pedidos/' + $cafe.pedidoId)).estado 'ENTREGADO'
+    Comprobar 'tiempo total del recorrido 2 (min)' (Leer ('recorridos/' + $r2.recorridoId)).minutosTotales 60
 
     # ---------- Ventas ----------
     Write-Host 'Comprobando ventas y estadisticas en la web...'
@@ -110,6 +113,23 @@ try {
     } else {
         Write-Host '  (se omiten los rankings absolutos: la sede ya tenia ventas; use iniciar-sede.ps1 -Limpiar)' -ForegroundColor Yellow
     }
+
+    # ---------- Cancelaciones: no deben dejar rastro en el inventario ----------
+    Write-Host 'Pedido 3: mas cafe del que hay (se cancela por falta de stock)...'
+    $imposible = (Pedir 'CAF' 999 'HER').pedido
+    Comprobar 'pedido sin stock queda CANCELADO' $imposible.estado 'CANCELADO'
+    Comprobar 'motivo de la cancelacion por stock' $imposible.motivo.codigo 'STOCK_INSUFICIENTE'
+    Write-Host 'Pedido 4: destino sin ruta (se cancela por ruta invalida)...'
+    $sinRuta = (Pedir 'PAN' 1 'XXX').pedido
+    Comprobar 'pedido sin ruta queda CANCELADO' $sinRuta.estado 'CANCELADO'
+    Comprobar 'motivo de la cancelacion por ruta' $sinRuta.motivo.codigo 'DESTINO_INALCANZABLE'
+    $inventarioFinal = @(Leer 'inventario')
+    Comprobar 'las cancelaciones no dejan unidades reservadas' (($inventarioFinal | ForEach-Object { [int]$_.reservada } | Measure-Object -Sum).Sum) 0
+    Comprobar 'CAF no se descuenta por la cancelacion' (Existencia 'CAF') ($cafAntes - 1)
+    Comprobar 'PAN no se descuenta por la cancelacion' (Existencia 'PAN') ($panAntes - 4)
+    Comprobar 'los cancelados no quedan pendientes de entrega' @(Leer 'pedidos/pendientes').Count 0
+    Comprobar 'el historial conserva los pedidos cancelados' @(@(Leer 'pedidos') | Where-Object { $_.estado -eq 'CANCELADO' }).Count ($canceladosAntes + 2)
+    Comprobar 'la cancelacion no genera ventas' @(Leer 'ventas').Count ($ventasAntes + 2)
 
     # ---------- Idempotencia de la entrega ----------
     Write-Host 'Reenviando la confirmacion de la entrega del pan (no debe duplicar la venta)...'

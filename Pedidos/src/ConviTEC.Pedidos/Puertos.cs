@@ -32,6 +32,11 @@ public interface IClienteStockPedidos
     Task<ResultadoStock> ReservarAsync(string pedidoId, string proveedora, LineaReserva[] lineas, CancellationToken ct = default);
     Task<ResultadoStock> ConfirmarAsync(string pedidoId, string proveedora, CancellationToken ct = default);
     Task<ResultadoStock> LiberarAsync(string pedidoId, string proveedora, CancellationToken ct = default);
+
+    /// Compensación idempotente (<c>stock.revertir</c>): deja el pedido sin efecto en la sede, esté reservado,
+    /// confirmado o sin rastro. Es lo que usa la cancelación, porque a diferencia de liberar también devuelve
+    /// una confirmación que ya descontó el stock.
+    Task<ResultadoStock> RevertirAsync(string pedidoId, string proveedora, CancellationToken ct = default);
 }
 
 /// Puerto hacia el catálogo global de la sede (Inventario). Lanza <see cref="ErrorPedidos"/> si no está disponible.

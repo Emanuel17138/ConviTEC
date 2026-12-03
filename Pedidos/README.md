@@ -8,7 +8,7 @@ Módulo de pedidos de una sede (C#, .NET 10). Recibe el pedido del dependiente, 
 |---|---|
 | `src/ConviTEC.Pedidos` | Dominio y puertos: `ServicioPedidos` (la saga), `ModelosPedido`, `RepositorioPedidosJson`, clientes de stock (`ClienteStockPedidosHttp`, `ClienteStockPedidosRabbit`), de catálogo, de Rutas y de Ventas |
 | `src/ConviTEC.Pedidos.Api` | API HTTP (`ServidorPedidos`) y tareas de fondo |
-| `tests/ConviTEC.Pedidos.Tests` | 54 pruebas: el servicio con dobles de los demás módulos y la API sobre Kestrel |
+| `tests/ConviTEC.Pedidos.Tests` | 63 pruebas: el servicio con dobles, la API sobre Kestrel y las de cancelación contra Inventarios reales (archivos, HTTP y RabbitMQ) |
 
 ```powershell
 dotnet build Pedidos/ConviTEC.Pedidos.slnx
@@ -47,7 +47,15 @@ Solo desde loopback y con el encabezado `X-ConviTEC-Interno` (`CONVITEC_CLAVE_IN
 
 ## Qué hace ante los fallos
 
-- Una reserva rechazada o sin respuesta cancela el pedido y libera las reservas hechas (también la de la sede que no respondió, por si quedó hecha).
-- Si falla una liberación, o una confirmación después de otra exitosa, el pedido queda `REQUIERE_REVISION`: el contrato de stock no permite deshacer una confirmación. Ver [límite transaccional](docs/INTEGRACION.md).
-- Al reiniciar, lo que quedó `RESERVANDO` o `CANCELANDO` se cancela liberando todo, y lo que quedó `CONFIRMANDO` repite la confirmación (es idempotente).
+La cancelación es **completa y conciliada**: el pedido solo pasa a `CANCELADO` cuando cada sede proveedora acusó que el pedido ya no tiene efecto en su inventario.
+
+- **Reserva rechazada o sin respuesta.** Se cancela y se revierte lo que haya hecho cada sede. Una sede que rechazó de verdad no retuvo nada; una que no respondió pudo haber reservado, así que también se le pide revertir.
+- **Confirmación fallida en una sede.** Aunque otra sede ya haya descontado su parte, el pedido se cancela y se **devuelve** ese descuento con `stock.revertir` (ver [Inventario](../Inventario/docs/lotes-reserva.md#stockrevertir-compensación-para-cancelar-un-pedido)). Caso de aceptación: San José 5 cafés, Liberia 2, se piden 7; San José confirma y Liberia falla → `CANCELADO` (`CONFIRMACION_FALLIDA`), San José vuelve a 5, Liberia a 2, nada reservado y ninguna venta.
+- **Rechazo real vs. respuesta perdida.** Si la sede responde que no confirmó, su stock no se tocó. Si no responde, pudo aplicar el descuento y perderse el acuse: la fase queda en `ConfirmacionEnviada` y la reversión la trata como posiblemente descontada. `stock.revertir` resuelve los dos casos porque actúa según el estado real del lote en la sede.
+- **Progreso guardado.** Cada pedido guarda `progreso[{sedeId, fase}]` (`Pendiente → ReservaEnviada → Reservada → ConfirmacionEnviada → Confirmada → Conciliada`). La fase se guarda **antes** de llamar a la sede y al conocer su respuesta, y la API la expone como `conciliacion`.
+- **Sede caída durante la cancelación.** El pedido sigue `CANCELANDO` (con el motivo original y «Conciliación pendiente con …») y la tarea de fondo lo reintenta cada 3 s solo con las sedes aún no conciliadas. No vuelve a pedir nada a las ya conciliadas.
+- **Reinicio.** Al arrancar, `RecuperarAsync` retoma cada pedido por su progreso: lo que quedó `RESERVANDO` se cancela revirtiendo, lo que quedó `CANCELANDO` continúa la conciliación y lo que quedó `CONFIRMANDO` retoma la confirmación donde iba (y si falla, cancela y devuelve también lo ya confirmado). Repetir la recuperación no duplica devoluciones porque `stock.revertir` es idempotente en Inventario.
+- **`REQUIERE_REVISION`** queda solo para un caso real de intervención: una sede **rechazó** revertir (responde un código de error, no solo silencio). Ver `LIBERACION_INCOMPLETA`.
 - Si Ventas no responde al entregar, la entrega queda registrada y la venta se reenvía cada 3 s hasta que se confirme.
+
+Los pedidos guardados antes de existir `progreso` se cargan igual: el progreso se deduce de su estado.

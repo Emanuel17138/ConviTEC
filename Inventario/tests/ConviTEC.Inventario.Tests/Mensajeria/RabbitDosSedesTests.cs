@@ -201,6 +201,27 @@ public class RabbitDosSedesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SjRevierteEnLibUnaConfirmacion_DevuelveLasUnidadesUnaSolaVez()
+    {
+        await ArrancarLibAsync();
+        await EnviarAsync(Reservar(ClienteInventario.NuevoMensajeId(), "p-1", 5));
+        await LeerResultadoAsync();
+        await EnviarAsync(_clienteSj.CrearConfirmar(ClienteInventario.NuevoMensajeId(), _lib, "p-1"));
+        await LeerResultadoAsync();
+        AfirmarCantidades(0, 0);
+
+        string revertir = ClienteInventario.NuevoMensajeId();
+        await EnviarAsync(_clienteSj.CrearRevertir(revertir, _lib, "p-1"));
+        ResultadoStock devuelto = await LeerResultadoAsync();
+        await EnviarAsync(_clienteSj.CrearRevertir(ClienteInventario.NuevoMensajeId(), _lib, "p-1"));
+        ResultadoStock repetido = await LeerResultadoAsync();
+
+        Assert.Equal(EstadoReserva.Devuelta, devuelto.EstadoReserva);
+        Assert.Equal(EstadoReserva.Devuelta, repetido.EstadoReserva);
+        AfirmarCantidades(5, 0);
+    }
+
+    [Fact]
     public async Task DosReservasSimultaneasDe4Contra5_SoloUnaGana()
     {
         await ArrancarLibAsync();

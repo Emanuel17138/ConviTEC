@@ -46,7 +46,7 @@ Un solo archivo guarda juntos todo lo que debe sobrevivir a un reinicio. Se mant
 | `reposiciones` | `{operacionId,productoId,cantidad,existencia,reservada}`: clave de repetición y StockLocal resultante | `operacionId` |
 | `salidasPendientes` | `{mensajeId,destinoSedeId,productoId,disponible,revision}`: intención de enviar `catalogo.actualizado` | destino + producto |
 
-Reglas que valida la recuperación (con archivo y posición en el mensaje): claves duplicadas en cualquier sección, estado de reserva desconocido o `INEXISTENTE` en un lote, lote `RESERVADA`/`CONFIRMADA` sin líneas, con producto ajeno o con producto repetido, cantidad de línea ≤ 0, reposición o salida de un producto que la sede no maneja, resultado ausente en un comando y salida dirigida a la propia sede. Un lote `RECHAZADA` o `LIBERADA` puede tener cero líneas y, si es `RECHAZADA`, líneas de productos ajenos: no se le exige coherencia con el stock.
+Reglas que valida la recuperación (con archivo y posición en el mensaje): claves duplicadas en cualquier sección, estado de reserva desconocido o `INEXISTENTE` en un lote, lote `RESERVADA`/`CONFIRMADA`/`DEVUELTA` sin líneas, con producto ajeno o con producto repetido, cantidad de línea ≤ 0, reposición o salida de un producto que la sede no maneja, resultado ausente en un comando y salida dirigida a la propia sede. Un lote `RECHAZADA` o `LIBERADA` puede tener cero líneas y, si es `RECHAZADA`, líneas de productos ajenos: no se le exige coherencia con el stock. `DEVUELTA` es el estado final de una confirmación revertida con `stock.revertir`.
 
 ## Cambios bajo exclusión mutua (RF02)
 
